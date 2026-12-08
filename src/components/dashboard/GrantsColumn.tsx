@@ -32,7 +32,10 @@ import {
   Hash,
   Landmark,
   NotebookPen,
+  Search,
+  SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
 import { GrantDTO, GrantStatusType } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +44,7 @@ import { formatCurrency, formatDate, getDaysUntilDeadline } from "@/lib/utils";
 
 interface GrantsColumnProps {
   grants: GrantDTO[];
+  totalGrantsCount: number;
   selectedGrantId: string | null;
   onSelectGrant: (grantId: string | null) => void;
   onReorderGrants: (newOrderedGrants: GrantDTO[]) => void;
@@ -48,6 +52,16 @@ interface GrantsColumnProps {
   onDeleteGrant: (grant: GrantDTO) => void;
   onOpenNoteForGrant: (grantId: string) => void;
   isReordering?: boolean;
+  searchQuery: string;
+  onSearchQueryChange: (value: string) => void;
+  statusFilter: GrantStatusType | "ALL";
+  onStatusFilterChange: (value: GrantStatusType | "ALL") => void;
+  bodyFilter: string;
+  onBodyFilterChange: (value: string) => void;
+  grantingBodies: string[];
+  balanceFilter: "ALL" | "AVAILABLE" | "FULL";
+  onBalanceFilterChange: (value: "ALL" | "AVAILABLE" | "FULL") => void;
+  onClearFilters: () => void;
 }
 
 const STATUS_BADGE_MAP: Record<
@@ -307,6 +321,7 @@ function SortableGrantCard({
 
 export function GrantsColumn({
   grants,
+  totalGrantsCount,
   selectedGrantId,
   onSelectGrant,
   onReorderGrants,
@@ -314,8 +329,25 @@ export function GrantsColumn({
   onDeleteGrant,
   onOpenNoteForGrant,
   isReordering,
+  searchQuery,
+  onSearchQueryChange,
+  statusFilter,
+  onStatusFilterChange,
+  bodyFilter,
+  onBodyFilterChange,
+  grantingBodies,
+  balanceFilter,
+  onBalanceFilterChange,
+  onClearFilters,
 }: GrantsColumnProps) {
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
+  const [showFilters, setShowFilters] = React.useState(false);
+
+  const activeFiltersCount =
+    (statusFilter !== "ALL" ? 1 : 0) +
+    (bodyFilter !== "ALL" ? 1 : 0) +
+    (balanceFilter !== "ALL" ? 1 : 0);
+  const hasAnyFilter = Boolean(searchQuery.trim()) || activeFiltersCount > 0;
 
   const toggleExpand = React.useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -378,7 +410,11 @@ export function GrantsColumn({
           <div className="flex items-center gap-2">
             <Landmark className="h-4 w-4 text-slate-700" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Subvenciones ({grants.length})
+              Subvenciones (
+              {hasAnyFilter
+                ? `${grants.length} de ${totalGrantsCount}`
+                : grants.length}
+              )
             </h2>
           </div>
 
@@ -437,6 +473,112 @@ export function GrantsColumn({
             </strong>
           </span>
         </div>
+
+        {/* Buscador y Filtros Dedicados de Subvenciones */}
+        <div className="mt-2 space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1.5 focus-within:border-slate-400">
+              <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchQueryChange(e.target.value)}
+                placeholder="Filtrar subvención, organismo, aplic. ing..."
+                className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                aria-label="Filtrar subvenciones"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchQueryChange("")}
+                  className="text-slate-400 hover:text-slate-700"
+                  title="Limpiar texto"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((prev) => !prev)}
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                showFilters || activeFiltersCount > 0
+                  ? "pastel-accent-bg border-transparent text-white"
+                  : "border-slate-200 bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900"
+              }`}
+              title="Mostrar u ocultar filtros de subvenciones"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Filtros{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}</span>
+            </button>
+          </div>
+
+          {showFilters && (
+            <div className="rounded-lg border border-slate-200/90 bg-white/95 p-2 space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-2 gap-1.5">
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    onStatusFilterChange(e.target.value as GrantStatusType | "ALL")
+                  }
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar subvenciones por estado"
+                >
+                  <option value="ALL">Estado: Todos</option>
+                  <option value="CONCEDIDA">Concedida</option>
+                  <option value="EN_EJECUCION">En Ejecución</option>
+                  <option value="JUSTIFICADA">Justificada</option>
+                  <option value="CERRADA">Cerrada</option>
+                </select>
+
+                <select
+                  value={balanceFilter}
+                  onChange={(e) =>
+                    onBalanceFilterChange(
+                      e.target.value as "ALL" | "AVAILABLE" | "FULL"
+                    )
+                  }
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar subvenciones por saldo"
+                >
+                  <option value="ALL">Saldo: Todas</option>
+                  <option value="AVAILABLE">Con saldo disponible</option>
+                  <option value="FULL">100% asignadas</option>
+                </select>
+              </div>
+
+              {grantingBodies.length > 0 && (
+                <select
+                  value={bodyFilter}
+                  onChange={(e) => onBodyFilterChange(e.target.value)}
+                  className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar por organismo otorgante"
+                >
+                  <option value="ALL">Organismo: Todos</option>
+                  {grantingBodies.map((body) => (
+                    <option key={body} value={body}>
+                      {body}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {hasAnyFilter && (
+                <div className="flex justify-end pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onClearFilters}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 hover:underline"
+                  >
+                    <X className="h-3 w-3" />
+                    Limpiar filtros de subvenciones
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Lista Ordenable con Scroll Interno Independiente */}
@@ -450,6 +592,16 @@ export function GrantsColumn({
             <p className="text-[11px] text-slate-400 mt-0.5">
               Ajuste la búsqueda o cree una nueva subvención desde la barra superior.
             </p>
+            {hasAnyFilter && (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="mt-2.5 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FilterX className="h-3 w-3" />
+                Limpiar filtros
+              </button>
+            )}
           </div>
         ) : (
           <DndContext

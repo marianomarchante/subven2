@@ -54,9 +54,13 @@ export function CommandSearchModal({
       (p) =>
         !normalized ||
         p.name.toLowerCase().includes(normalized) ||
+        (p.description ?? "").toLowerCase().includes(normalized) ||
         p.adminFileNumber.toLowerCase().includes(normalized) ||
         p.budgetModFileNumber.toLowerCase().includes(normalized) ||
-        (p.expenseBudgetApp ?? "").toLowerCase().includes(normalized)
+        (p.expenseBudgetApp ?? "").toLowerCase().includes(normalized) ||
+        (p.contractorName ?? "").toLowerCase().includes(normalized) ||
+        (p.contractorCif ?? "").toLowerCase().includes(normalized) ||
+        (p.awardResolutionNumber ?? "").toLowerCase().includes(normalized)
     );
   }, [projects, normalized, tab]);
 

@@ -21,8 +21,11 @@ import {
   NotebookPen,
   Paperclip,
   Plus,
+  Search,
+  SlidersHorizontal,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { GrantDTO, ProjectDTO, ProjectStatusType } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +34,8 @@ import { formatCurrency } from "@/lib/utils";
 
 interface ProjectsColumnProps {
   projects: ProjectDTO[];
+  totalProjectsCount: number;
+  allGrants: GrantDTO[];
   selectedGrant: GrantDTO | null;
   selectedProjectId: string | null;
   onSelectProject: (projectId: string | null) => void;
@@ -39,7 +44,16 @@ interface ProjectsColumnProps {
   onEditProject: (project: ProjectDTO) => void;
   onDeleteProject: (project: ProjectDTO) => void;
   onOpenNoteForProject: (projectId: string) => void;
-  onSelectGrantFilter: (grantId: string) => void;
+  onSelectGrantFilter: (grantId: string | null) => void;
+  searchQuery: string;
+  onSearchQueryChange: (value: string) => void;
+  statusFilter: ProjectStatusType | "ALL";
+  onStatusFilterChange: (value: ProjectStatusType | "ALL") => void;
+  awardFilter: "ALL" | "AWARDED" | "NOT_AWARDED";
+  onAwardFilterChange: (value: "ALL" | "AWARDED" | "NOT_AWARDED") => void;
+  balanceFilter: "ALL" | "BALANCED" | "UNBALANCED";
+  onBalanceFilterChange: (value: "ALL" | "BALANCED" | "UNBALANCED") => void;
+  onClearAllFilters: () => void;
 }
 
 const PROJECT_STATUS_MAP: Record<
@@ -53,6 +67,8 @@ const PROJECT_STATUS_MAP: Record<
 
 export function ProjectsColumn({
   projects,
+  totalProjectsCount,
+  allGrants,
   selectedGrant,
   selectedProjectId,
   onSelectProject,
@@ -62,8 +78,25 @@ export function ProjectsColumn({
   onDeleteProject,
   onOpenNoteForProject,
   onSelectGrantFilter,
+  searchQuery,
+  onSearchQueryChange,
+  statusFilter,
+  onStatusFilterChange,
+  awardFilter,
+  onAwardFilterChange,
+  balanceFilter,
+  onBalanceFilterChange,
+  onClearAllFilters,
 }: ProjectsColumnProps) {
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
+  const [showFilters, setShowFilters] = React.useState(false);
+
+  const activeFiltersCount =
+    (statusFilter !== "ALL" ? 1 : 0) +
+    (awardFilter !== "ALL" ? 1 : 0) +
+    (balanceFilter !== "ALL" ? 1 : 0) +
+    (selectedGrant ? 1 : 0);
+  const hasAnyFilter = Boolean(searchQuery.trim()) || activeFiltersCount > 0;
 
   const toggleExpand = React.useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -99,7 +132,11 @@ export function ProjectsColumn({
           <div className="flex items-center gap-2">
             <FolderKanban className="h-4 w-4 text-slate-700" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Proyectos y Expedientes ({projects.length})
+              Proyectos y Expedientes (
+              {hasAnyFilter
+                ? `${projects.length} de ${totalProjectsCount}`
+                : projects.length}
+              )
             </h2>
           </div>
 
@@ -180,6 +217,127 @@ export function ProjectsColumn({
             </span>
           </div>
         )}
+        {/* Buscador y Filtros Dedicados de Proyectos y Expedientes */}
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1.5 focus-within:border-slate-400">
+              <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchQueryChange(e.target.value)}
+                placeholder="Filtrar proyecto, expediente, aplic. gastos, contratista..."
+                className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                aria-label="Filtrar proyectos y expedientes"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchQueryChange("")}
+                  className="text-slate-400 hover:text-slate-700"
+                  title="Limpiar texto"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((prev) => !prev)}
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                showFilters || activeFiltersCount > 0
+                  ? "pastel-accent-bg border-transparent text-white"
+                  : "border-slate-200 bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900"
+              }`}
+              title="Mostrar u ocultar filtros de proyectos"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Filtros{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}</span>
+            </button>
+          </div>
+
+          {showFilters && (
+            <div className="rounded-lg border border-slate-200/90 bg-white/95 p-2 space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    onStatusFilterChange(e.target.value as ProjectStatusType | "ALL")
+                  }
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar proyectos por estado"
+                >
+                  <option value="ALL">Estado: Todos</option>
+                  <option value="PLANIFICADO">Planificado</option>
+                  <option value="EN_CURSO">En Curso</option>
+                  <option value="FINALIZADO">Finalizado</option>
+                </select>
+
+                <select
+                  value={awardFilter}
+                  onChange={(e) =>
+                    onAwardFilterChange(
+                      e.target.value as "ALL" | "AWARDED" | "NOT_AWARDED"
+                    )
+                  }
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar por adjudicación de contrato"
+                >
+                  <option value="ALL">Contrato: Todos</option>
+                  <option value="AWARDED">Adjudicados</option>
+                  <option value="NOT_AWARDED">Pendientes de adjudicar</option>
+                </select>
+
+                <select
+                  value={balanceFilter}
+                  onChange={(e) =>
+                    onBalanceFilterChange(
+                      e.target.value as "ALL" | "BALANCED" | "UNBALANCED"
+                    )
+                  }
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar por cuadre presupuestario"
+                >
+                  <option value="ALL">Cuadre: Todos</option>
+                  <option value="BALANCED">Cuadre 100%</option>
+                  <option value="UNBALANCED">Con descuadre</option>
+                </select>
+              </div>
+
+              {allGrants.length > 0 && (
+                <select
+                  value={selectedGrant?.id ?? ""}
+                  onChange={(e) =>
+                    onSelectGrantFilter(e.target.value || null)
+                  }
+                  className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                  aria-label="Filtrar proyectos por subvención vinculada"
+                >
+                  <option value="">Subvención vinculada: Todas</option>
+                  {allGrants.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {hasAnyFilter && (
+                <div className="flex justify-end pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onClearAllFilters}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 hover:underline"
+                  >
+                    <X className="h-3 w-3" />
+                    Limpiar todos los filtros de proyectos
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Listado de Tarjetas de Proyectos con Scroll Interno */}
@@ -189,18 +347,18 @@ export function ProjectsColumn({
             <FolderKanban className="h-7 w-7 text-slate-300 mb-2" />
             <p className="text-xs font-semibold text-slate-700">
               {selectedGrant
-                ? "Esta subvención aún no tiene proyectos vinculados"
+                ? "Esta subvención aún no tiene proyectos que coincidan con el filtro"
                 : "No se encontraron proyectos con los criterios actuales"}
             </p>
             <p className="text-[11px] text-slate-400 mt-1 max-w-sm">
-              {selectedGrant
-                ? "Puede vincular esta subvención creando un nuevo proyecto o editando uno existente."
+              {hasAnyFilter
+                ? "Prueba a limpiar los filtros o ajusta los criterios de búsqueda."
                 : "Cree un nuevo proyecto indicando su expediente administrativo y modificación presupuestaria."}
             </p>
             <div className="mt-3 flex items-center gap-2">
-              {selectedGrant && (
-                <Button variant="outline" size="sm" onClick={onClearGrantFilter}>
-                  Ver todos los proyectos
+              {hasAnyFilter && (
+                <Button variant="outline" size="sm" onClick={onClearAllFilters}>
+                  Limpiar filtros
                 </Button>
               )}
               <Button variant="default" size="sm" onClick={onCreateProject}>

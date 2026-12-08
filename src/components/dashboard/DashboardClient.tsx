@@ -151,12 +151,26 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     setNotes(initialData.notes);
   }, [initialData]);
 
-  // Filtros de búsqueda rápida en la Barra Superior
+  // Filtros de búsqueda rápida y filtros avanzados
   const [grantSearch, setGrantSearch] = React.useState("");
   const [grantStatusFilter, setGrantStatusFilter] = React.useState<
     GrantStatusType | "ALL"
   >("ALL");
+  const [grantBodyFilter, setGrantBodyFilter] = React.useState<string>("ALL");
+  const [grantBalanceFilter, setGrantBalanceFilter] = React.useState<
+    "ALL" | "AVAILABLE" | "FULL"
+  >("ALL");
+
   const [projectSearch, setProjectSearch] = React.useState("");
+  const [projectStatusFilter, setProjectStatusFilter] = React.useState<
+    ProjectDTO["status"] | "ALL"
+  >("ALL");
+  const [projectAwardFilter, setProjectAwardFilter] = React.useState<
+    "ALL" | "AWARDED" | "NOT_AWARDED"
+  >("ALL");
+  const [projectBalanceFilter, setProjectBalanceFilter] = React.useState<
+    "ALL" | "BALANCED" | "UNBALANCED"
+  >("ALL");
 
   // Selección y Contexto (Filtro de columna central + Contexto del Panel de Notas)
   const [selectedGrantId, setSelectedGrantId] = React.useState<string | null>(null);
@@ -214,38 +228,102 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     }
   };
 
+  // Lista dinámica de organismos otorgantes para el filtro de Subvenciones
+  const grantingBodies = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const g of grants) {
+      const b = g.grantingBody.trim();
+      if (b) set.add(b);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
+  }, [grants]);
+
   // Filtrado reactivo de Subvenciones
   const filteredGrants = React.useMemo(() => {
     const q = grantSearch.trim().toLowerCase();
     return grants.filter((g) => {
       const matchesStatus =
         grantStatusFilter === "ALL" || g.status === grantStatusFilter;
+      const matchesBody =
+        grantBodyFilter === "ALL" || g.grantingBody.trim() === grantBodyFilter;
+      const matchesBalance =
+        grantBalanceFilter === "ALL" ||
+        (grantBalanceFilter === "AVAILABLE" && g.availableAmount > 0.005) ||
+        (grantBalanceFilter === "FULL" && g.availableAmount <= 0.005);
       const matchesQuery =
         !q ||
         g.title.toLowerCase().includes(q) ||
         g.grantingBody.toLowerCase().includes(q) ||
         g.status.toLowerCase().includes(q) ||
-        (g.revenueBudgetApp ?? "").toLowerCase().includes(q);
-      return matchesStatus && matchesQuery;
+        (g.revenueBudgetApp ?? "").toLowerCase().includes(q) ||
+        (g.documents ?? []).some((d) =>
+          d.originalName.toLowerCase().includes(q)
+        );
+      return matchesStatus && matchesBody && matchesBalance && matchesQuery;
     });
-  }, [grants, grantSearch, grantStatusFilter]);
+  }, [grants, grantSearch, grantStatusFilter, grantBodyFilter, grantBalanceFilter]);
 
-  // Filtrado reactivo de Proyectos (por búsqueda de nombre/expedientes y por subvención seleccionada)
+  // Filtrado reactivo de Proyectos (búsqueda completa + estado + adjudicación + cuadre + subvención)
   const filteredProjects = React.useMemo(() => {
     const q = projectSearch.trim().toLowerCase();
     return projects.filter((p) => {
       const matchesGrant =
         !selectedGrantId ||
         p.allocations.some((a) => a.grantId === selectedGrantId);
+      const matchesStatus =
+        projectStatusFilter === "ALL" || p.status === projectStatusFilter;
+      const matchesAward =
+        projectAwardFilter === "ALL" ||
+        (projectAwardFilter === "AWARDED" && p.contractAwarded) ||
+        (projectAwardFilter === "NOT_AWARDED" && !p.contractAwarded);
+      const matchesBalance =
+        projectBalanceFilter === "ALL" ||
+        (projectBalanceFilter === "BALANCED" && p.isBudgetBalanced) ||
+        (projectBalanceFilter === "UNBALANCED" && !p.isBudgetBalanced);
       const matchesQuery =
         !q ||
         p.name.toLowerCase().includes(q) ||
+        (p.description ?? "").toLowerCase().includes(q) ||
         p.adminFileNumber.toLowerCase().includes(q) ||
         p.budgetModFileNumber.toLowerCase().includes(q) ||
-        (p.expenseBudgetApp ?? "").toLowerCase().includes(q);
-      return matchesGrant && matchesQuery;
+        (p.expenseBudgetApp ?? "").toLowerCase().includes(q) ||
+        (p.contractorName ?? "").toLowerCase().includes(q) ||
+        (p.contractorCif ?? "").toLowerCase().includes(q) ||
+        (p.awardResolutionNumber ?? "").toLowerCase().includes(q) ||
+        (p.documents ?? []).some((d) =>
+          d.originalName.toLowerCase().includes(q)
+        );
+      return (
+        matchesGrant &&
+        matchesStatus &&
+        matchesAward &&
+        matchesBalance &&
+        matchesQuery
+      );
     });
-  }, [projects, selectedGrantId, projectSearch]);
+  }, [
+    projects,
+    selectedGrantId,
+    projectSearch,
+    projectStatusFilter,
+    projectAwardFilter,
+    projectBalanceFilter,
+  ]);
+
+  const handleClearGrantFilters = () => {
+    setGrantSearch("");
+    setGrantStatusFilter("ALL");
+    setGrantBodyFilter("ALL");
+    setGrantBalanceFilter("ALL");
+  };
+
+  const handleClearProjectFilters = () => {
+    setProjectSearch("");
+    setProjectStatusFilter("ALL");
+    setProjectAwardFilter("ALL");
+    setProjectBalanceFilter("ALL");
+    handleSelectGrant(null);
+  };
 
   const selectedGrantObj = React.useMemo(
     () => grants.find((g) => g.id === selectedGrantId) ?? null,
@@ -719,6 +797,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         {/* Columna Izquierda: Subvenciones (30% ancho) */}
         <GrantsColumn
           grants={filteredGrants}
+          totalGrantsCount={grants.length}
           selectedGrantId={selectedGrantId}
           onSelectGrant={handleSelectGrant}
           onReorderGrants={handleReorderGrants}
@@ -733,11 +812,23 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             setNoteContextMode("GRANT");
           }}
           isReordering={isReordering}
+          searchQuery={grantSearch}
+          onSearchQueryChange={setGrantSearch}
+          statusFilter={grantStatusFilter}
+          onStatusFilterChange={setGrantStatusFilter}
+          bodyFilter={grantBodyFilter}
+          onBodyFilterChange={setGrantBodyFilter}
+          grantingBodies={grantingBodies}
+          balanceFilter={grantBalanceFilter}
+          onBalanceFilterChange={setGrantBalanceFilter}
+          onClearFilters={handleClearGrantFilters}
         />
 
         {/* Columna Central: Proyectos y Expedientes (45% ancho) */}
         <ProjectsColumn
           projects={filteredProjects}
+          totalProjectsCount={projects.length}
+          allGrants={grants}
           selectedGrant={selectedGrantObj}
           selectedProjectId={selectedProjectId}
           onSelectProject={handleSelectProject}
@@ -756,6 +847,15 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             setNoteContextMode("PROJECT");
           }}
           onSelectGrantFilter={(grantId) => handleSelectGrant(grantId)}
+          searchQuery={projectSearch}
+          onSearchQueryChange={setProjectSearch}
+          statusFilter={projectStatusFilter}
+          onStatusFilterChange={setProjectStatusFilter}
+          awardFilter={projectAwardFilter}
+          onAwardFilterChange={setProjectAwardFilter}
+          balanceFilter={projectBalanceFilter}
+          onBalanceFilterChange={setProjectBalanceFilter}
+          onClearAllFilters={handleClearProjectFilters}
         />
 
         {/* Columna Derecha: Panel de Notas Contextual (25% ancho) */}
