@@ -6,6 +6,7 @@ import {
   Award,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -91,6 +92,9 @@ export function ProjectsColumn({
   onClearAllFilters,
 }: ProjectsColumnProps) {
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
+  const [expandedDocsIds, setExpandedDocsIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
   const [showFilters, setShowFilters] = React.useState(false);
 
   const activeFiltersCount =
@@ -102,6 +106,15 @@ export function ProjectsColumn({
 
   const toggleExpand = React.useCallback((id: string) => {
     setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleDocsExpand = React.useCallback((id: string) => {
+    setExpandedDocsIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -614,47 +627,77 @@ export function ProjectsColumn({
                   </div>
                 </div>
 
-                {/* Fila 5: Documentación PDF Incorporada al Expediente */}
-                {project.documents && project.documents.length > 0 && (
-                  <div
-                    className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 mr-0.5">
-                      <Paperclip className="h-3 w-3" />
-                      Documentos ({project.documents.length}):
-                    </span>
-                    {project.documents.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="inline-flex items-center overflow-hidden rounded-md border border-rose-200/80 bg-rose-50/70 text-[11px] text-rose-950"
+                {/* Fila 5: Documentación PDF Incorporada al Expediente (minimizada por defecto y desplegable) */}
+                {project.documents && project.documents.length > 0 && (() => {
+                  const isProjectDocsOpen = expandedDocsIds.has(project.id);
+                  return (
+                    <div
+                      className="mt-2.5 border-t border-slate-100 pt-2 space-y-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleDocsExpand(project.id)}
+                        aria-expanded={isProjectDocsOpen}
+                        className="flex w-full items-center justify-between gap-1.5 rounded-md px-1 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-colors"
+                        title={
+                          isProjectDocsOpen
+                            ? "Minimizar documentos PDF"
+                            : "Desplegar documentos PDF"
+                        }
                       >
-                        <a
-                          href={`/api/documents/${doc.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 font-medium hover:bg-rose-100/80 transition-colors"
-                          title={
-                            doc.aiSummary
-                              ? `${doc.originalName} — ${doc.aiSummary}`
-                              : `Ver PDF: ${doc.originalName}`
-                          }
-                        >
-                          <FileText className="h-3 w-3 shrink-0 text-rose-600" />
-                          <span className="max-w-[200px] truncate">{doc.originalName}</span>
-                        </a>
-                        <a
-                          href={`/api/documents/${doc.id}?download=1`}
-                          className="border-l border-rose-200/80 px-1.5 py-0.5 text-rose-600 hover:bg-rose-100/90 hover:text-rose-800"
-                          title={`Descargar ${doc.originalName}`}
-                          aria-label={`Descargar ${doc.originalName}`}
-                        >
-                          <Download className="h-3 w-3" />
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                        <span className="inline-flex items-center gap-1">
+                          {isProjectDocsOpen ? (
+                            <ChevronDown className="h-3 w-3 text-slate-500" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3 text-slate-500" />
+                          )}
+                          <Paperclip className="h-3 w-3 text-rose-600" />
+                          Documentos PDF ({project.documents.length})
+                        </span>
+                        <span className="text-[10px] font-medium normal-case tracking-normal text-slate-400">
+                          {isProjectDocsOpen ? "Ocultar" : "Desplegar"}
+                        </span>
+                      </button>
+
+                      {isProjectDocsOpen && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {project.documents.map((doc) => (
+                            <div
+                              key={doc.id}
+                              className="inline-flex items-center overflow-hidden rounded-md border border-rose-200/80 bg-rose-50/70 text-[11px] text-rose-950"
+                            >
+                              <a
+                                href={`/api/documents/${doc.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 font-medium hover:bg-rose-100/80 transition-colors"
+                                title={
+                                  doc.aiSummary
+                                    ? `${doc.originalName} — ${doc.aiSummary}`
+                                    : `Ver PDF: ${doc.originalName}`
+                                }
+                              >
+                                <FileText className="h-3 w-3 shrink-0 text-rose-600" />
+                                <span className="max-w-[200px] truncate">
+                                  {doc.originalName}
+                                </span>
+                              </a>
+                              <a
+                                href={`/api/documents/${doc.id}?download=1`}
+                                className="border-l border-rose-200/80 px-1.5 py-0.5 text-rose-600 hover:bg-rose-100/90 hover:text-rose-800"
+                                title={`Descargar ${doc.originalName}`}
+                                aria-label={`Descargar ${doc.originalName}`}
+                              >
+                                <Download className="h-3 w-3" />
+                              </a>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                   </div>
                 )}
               </article>

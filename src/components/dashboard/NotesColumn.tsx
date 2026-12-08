@@ -4,6 +4,8 @@ import * as React from "react";
 import {
   Award,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Download,
   ExternalLink,
@@ -65,6 +67,7 @@ export function NotesColumn({
   onDeleteDocument,
 }: NotesColumnProps) {
   const attachInputRef = React.useRef<HTMLInputElement>(null);
+  const [isDocsExpanded, setIsDocsExpanded] = React.useState(false);
   const [isUploadingDoc, setIsUploadingDoc] = React.useState(false);
   const [deletingDocId, setDeletingDocId] = React.useState<string | null>(null);
   const [docError, setDocError] = React.useState<string | null>(null);
@@ -120,6 +123,7 @@ export function NotesColumn({
       setContent(matchingNote?.content ?? "");
       setLastSavedTime(matchingNote?.updatedAt ?? null);
       setSaveState("IDLE");
+      setIsDocsExpanded(false);
     }
   }, [contextKey, matchingNote]);
 
@@ -349,14 +353,34 @@ export function NotesColumn({
         </div>
       )}
 
-      {/* Documentación PDF Adjunta al Expediente/Subvención */}
+      {/* Documentación PDF Adjunta al Expediente/Subvención (minimizada por defecto y desplegable) */}
       {activeContext.type !== "GENERAL" && (
-        <div className="shrink-0 border-b border-slate-200/70 bg-white/60 px-3 py-2.5 space-y-2">
+        <div className="shrink-0 border-b border-slate-200/70 bg-white/60 px-3 py-2 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
-              <Paperclip className="h-3.5 w-3.5 text-rose-600" />
-              Documentos PDF ({activeDocuments.length})
-            </span>
+            <button
+              type="button"
+              onClick={() => setIsDocsExpanded((prev) => !prev)}
+              aria-expanded={isDocsExpanded}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-700 hover:text-slate-900 transition-colors"
+              title={
+                isDocsExpanded
+                  ? "Minimizar lista de documentos PDF"
+                  : "Desplegar lista de documentos PDF"
+              }
+            >
+              {isDocsExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              )}
+              <Paperclip className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+              <span className="truncate">
+                Documentos PDF ({activeDocuments.length})
+              </span>
+              <span className="ml-auto text-[10px] font-medium normal-case tracking-normal text-slate-400">
+                {isDocsExpanded ? "Ocultar" : "Desplegar"}
+              </span>
+            </button>
 
             {onAttachDocument && (
               <>
@@ -379,6 +403,8 @@ export function NotesColumn({
                       });
                       if (!res.success && res.error) {
                         setDocError(res.error);
+                      } else if (res.success) {
+                        setIsDocsExpanded(true);
                       }
                     } finally {
                       setIsUploadingDoc(false);
@@ -388,8 +414,11 @@ export function NotesColumn({
                 <button
                   type="button"
                   disabled={isUploadingDoc}
-                  onClick={() => attachInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    attachInputRef.current?.click();
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   title="Adjuntar otro PDF a este expediente"
                 >
                   {isUploadingDoc ? (
@@ -409,81 +438,83 @@ export function NotesColumn({
             </p>
           )}
 
-          {activeDocuments.length === 0 ? (
-            <p className="text-[11px] text-slate-400 italic">
-              Sin documentos PDF adjuntos en este expediente.
-            </p>
-          ) : (
-            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
-              {activeDocuments.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <a
-                      href={`/api/documents/${doc.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 font-medium text-slate-800 hover:text-rose-700"
-                      title={doc.aiSummary || doc.originalName}
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-rose-600" />
-                      <span className="truncate">{doc.originalName}</span>
-                    </a>
-                    <p className="mt-0.5 text-[10px] text-slate-400 truncate">
-                      {formatFileSize(doc.sizeBytes)}
-                      {doc.aiSummary ? ` · ${doc.aiSummary}` : ""}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <a
-                      href={`/api/documents/${doc.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      title="Abrir PDF en nueva pestaña"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    <a
-                      href={`/api/documents/${doc.id}?download=1`}
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      title="Descargar PDF"
-                    >
-                      <Download className="h-3 w-3" />
-                    </a>
-                    {onDeleteDocument && (
-                      <button
-                        type="button"
-                        disabled={deletingDocId === doc.id}
-                        onClick={async () => {
-                          const ok = window.confirm(
-                            `¿Desea quitar "${doc.originalName}" de este expediente?`
-                          );
-                          if (!ok) return;
-                          setDeletingDocId(doc.id);
-                          try {
-                            await onDeleteDocument({
-                              documentId: doc.id,
-                              grantId: currentGrantId,
-                              projectId: currentProjectId,
-                            });
-                          } finally {
-                            setDeletingDocId(null);
-                          }
-                        }}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                        title="Quitar PDF de este expediente"
+          {isDocsExpanded && (
+            activeDocuments.length === 0 ? (
+              <p className="text-[11px] text-slate-400 italic">
+                Sin documentos PDF adjuntos en este expediente.
+              </p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                {activeDocuments.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <a
+                        href={`/api/documents/${doc.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 font-medium text-slate-800 hover:text-rose-700"
+                        title={doc.aiSummary || doc.originalName}
                       >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                        <span className="truncate">{doc.originalName}</span>
+                      </a>
+                      <p className="mt-0.5 text-[10px] text-slate-400 truncate">
+                        {formatFileSize(doc.sizeBytes)}
+                        {doc.aiSummary ? ` · ${doc.aiSummary}` : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <a
+                        href={`/api/documents/${doc.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        title="Abrir PDF en nueva pestaña"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <a
+                        href={`/api/documents/${doc.id}?download=1`}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        title="Descargar PDF"
+                      >
+                        <Download className="h-3 w-3" />
+                      </a>
+                      {onDeleteDocument && (
+                        <button
+                          type="button"
+                          disabled={deletingDocId === doc.id}
+                          onClick={async () => {
+                            const ok = window.confirm(
+                              `¿Desea quitar "${doc.originalName}" de este expediente?`
+                            );
+                            if (!ok) return;
+                            setDeletingDocId(doc.id);
+                            try {
+                              await onDeleteDocument({
+                                documentId: doc.id,
+                                grantId: currentGrantId,
+                                projectId: currentProjectId,
+                              });
+                            } finally {
+                              setDeletingDocId(null);
+                            }
+                          }}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          title="Quitar PDF de este expediente"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
         </div>
       )}

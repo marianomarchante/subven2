@@ -22,6 +22,7 @@ import {
   Building2,
   CalendarClock,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -33,6 +34,7 @@ import {
   Hash,
   Landmark,
   NotebookPen,
+  Paperclip,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -119,6 +121,7 @@ function SortableGrantCard({
 
   const statusMeta = STATUS_BADGE_MAP[grant.status];
   const deadlineInfo = getDaysUntilDeadline(grant.justificationDeadline);
+  const [docsExpanded, setDocsExpanded] = React.useState(false);
 
   return (
     <div
@@ -303,29 +306,60 @@ function SortableGrantCard({
                 </span>
               </div>
 
-              {/* Documentos PDF incorporados a la subvención */}
+              {/* Documentos PDF incorporados a la subvención (minimizado por defecto y desplegable) */}
               {grant.documents && grant.documents.length > 0 && (
                 <div
-                  className="flex flex-wrap gap-1 border-t border-slate-100 pt-2"
+                  className="border-t border-slate-100 pt-2 space-y-1.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {grant.documents.map((doc) => (
-                    <a
-                      key={doc.id}
-                      href={`/api/documents/${doc.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-200/80 bg-rose-50/70 px-2 py-0.5 text-[10px] font-medium text-rose-900 hover:bg-rose-100/80 transition-colors"
-                      title={
-                        doc.aiSummary
-                          ? `${doc.originalName} — ${doc.aiSummary}`
-                          : `Abrir PDF: ${doc.originalName}`
-                      }
-                    >
-                      <FileText className="h-3 w-3 shrink-0 text-rose-600" />
-                      <span className="truncate max-w-[180px]">{doc.originalName}</span>
-                    </a>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setDocsExpanded((prev) => !prev)}
+                    aria-expanded={docsExpanded}
+                    className="flex w-full items-center justify-between gap-1.5 rounded-md px-1 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-colors"
+                    title={
+                      docsExpanded
+                        ? "Minimizar documentos PDF"
+                        : "Desplegar documentos PDF"
+                    }
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {docsExpanded ? (
+                        <ChevronDown className="h-3 w-3 text-slate-500" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3 text-slate-500" />
+                      )}
+                      <Paperclip className="h-3 w-3 text-rose-600" />
+                      Documentos PDF ({grant.documents.length})
+                    </span>
+                    <span className="text-[10px] font-medium normal-case tracking-normal text-slate-400">
+                      {docsExpanded ? "Ocultar" : "Desplegar"}
+                    </span>
+                  </button>
+
+                  {docsExpanded && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {grant.documents.map((doc) => (
+                        <a
+                          key={doc.id}
+                          href={`/api/documents/${doc.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-200/80 bg-rose-50/70 px-2 py-0.5 text-[10px] font-medium text-rose-900 hover:bg-rose-100/80 transition-colors"
+                          title={
+                            doc.aiSummary
+                              ? `${doc.originalName} — ${doc.aiSummary}`
+                              : `Abrir PDF: ${doc.originalName}`
+                          }
+                        >
+                          <FileText className="h-3 w-3 shrink-0 text-rose-600" />
+                          <span className="truncate max-w-[180px]">
+                            {doc.originalName}
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
