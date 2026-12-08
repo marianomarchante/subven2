@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { analyzePdfWithGemini } from "@/lib/gemini-pdf";
+import { getDefaultTargetEntityLabel } from "@/lib/org-config";
 import {
   isValidPdfBuffer,
   MAX_PDF_SIZE_BYTES,
   saveStagedPdf,
 } from "@/lib/uploads";
-import { PdfAnalysisResultDTO, PdfImportMode } from "@/types/domain";
+import {
+  GrantStatusType,
+  PdfAnalysisResultDTO,
+  PdfImportMode,
+  ProjectStatusType,
+} from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,8 +26,7 @@ export async function POST(request: NextRequest) {
     const rawMode = String(formData.get("mode") || "AUTO").toUpperCase() as PdfImportMode;
     const mode: PdfImportMode = VALID_MODES.includes(rawMode) ? rawMode : "AUTO";
     const rawTargetEntity = String(formData.get("targetEntity") || "").trim();
-    const targetEntity =
-      rawTargetEntity || (process.env.DEFAULT_BENEFICIARY_ENTITY || "").trim();
+    const targetEntity = rawTargetEntity || getDefaultTargetEntityLabel();
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -52,15 +57,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Cargar subvenciones existentes para ofrecer contexto de vinculación a Gemini
-    const dbGrants = await prisma.grant.findMany({
-      orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }],
-      include: {
-        projectGrants: {
-          select: { allocatedAmount: true },
+    // Cargar subvenciones y proyectos ya abiertos para que Gemini detecte coincidencias
+    const [dbGrants, dbProjects] = await Promise.all([
+      prisma.grant.findMany({
+        orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }],
+        include: {
+          projectGrants: {
+            select: { allocatedAmount: true },
+          },
         },
-      },
-    });
+      }),
+      prisma.project.findMany({
+        orderBy: [{ createdAt: "desc" }],
+        include: {
+          projectGrants: {
+            select: { grantId: true },
+          },
+        },
+      }),
+    ]);
 
     const existingGrants = dbGrants.map((g) => {
       const totalAmount = Number(g.totalAmount);
@@ -74,16 +89,32 @@ export async function POST(request: NextRequest) {
         grantingBody: g.grantingBody,
         totalAmount,
         availableAmount: Math.max(0, Math.round((totalAmount - allocated) * 100) / 100),
+        resolutionDate: g.resolutionDate.toISOString(),
+        justificationDeadline: g.justificationDeadline.toISOString(),
+        status: g.status as GrantStatusType,
       };
     });
 
-    // Ejecutar extracción estructurada con Google Gemini
+    const existingProjects = dbProjects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      totalBudget: Number(p.totalBudget),
+      ownFundsAmount: Number(p.ownFundsAmount),
+      adminFileNumber: p.adminFileNumber,
+      budgetModFileNumber: p.budgetModFileNumber,
+      status: p.status as ProjectStatusType,
+      linkedGrantIds: p.projectGrants.map((pg) => pg.grantId),
+    }));
+
+    // Ejecutar extracción y detección de expedientes abiertos con Google Gemini
     const extraction = await analyzePdfWithGemini({
       pdfBuffer: buffer,
       originalName: file.name || "documento.pdf",
       mode,
-      targetEntity: targetEntity || undefined,
+      targetEntity,
       existingGrants,
+      existingProjects,
     });
 
     // Guardar el PDF en zona temporal (staging) para no tener que resubirlo al confirmar

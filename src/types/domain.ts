@@ -106,9 +106,15 @@ export interface UpsertProjectInput {
 }
 
 export type PdfImportMode = "AUTO" | "GRANT" | "PROJECT" | "BOTH";
+export type PdfRecordOperation = "CREATE" | "UPDATE" | "ATTACH_ONLY";
 
 export interface ExtractedGrantDraft {
   include: boolean;
+  operation: PdfRecordOperation;
+  existingGrantId: string | null;
+  matchReason: string;
+  /** Obligatorio = true cuando operation === "UPDATE" (autorización explícita del usuario) */
+  authorized: boolean;
   title: string;
   grantingBody: string;
   totalAmount: number;
@@ -120,6 +126,11 @@ export interface ExtractedGrantDraft {
 
 export interface ExtractedProjectDraft {
   include: boolean;
+  operation: PdfRecordOperation;
+  existingProjectId: string | null;
+  matchReason: string;
+  /** Obligatorio = true cuando operation === "UPDATE" (autorización explícita del usuario) */
+  authorized: boolean;
   name: string;
   description: string;
   totalBudget: number;

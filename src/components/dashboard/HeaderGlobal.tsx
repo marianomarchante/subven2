@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { GrantStatusType } from "@/types/domain";
 import { PASTEL_THEMES, PastelThemeId } from "@/lib/themes";
+import { DEFAULT_ORGANIZATION_NAME } from "@/lib/org-config";
 
 interface HeaderGlobalProps {
   grantSearch: string;
@@ -76,7 +77,7 @@ export function HeaderGlobal({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-slate-800">
-                SIGESUB · Control de Subvenciones y Expedientes
+                SIGESUB · {DEFAULT_ORGANIZATION_NAME}
               </h1>
               <span className="pastel-accent-pill hidden xl:inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
                 Intervención Pública

@@ -7,6 +7,7 @@ import {
   ExtractedGrantDraft,
   ExtractedProjectDraft,
   GrantStatusType,
+  PdfRecordOperation,
   ProjectStatusType,
 } from "@/types/domain";
 
@@ -25,6 +26,8 @@ const VALID_PROJECT_STATUSES: ProjectStatusType[] = [
   "EN_CURSO",
   "FINALIZADO",
 ];
+
+const VALID_OPERATIONS: PdfRecordOperation[] = ["CREATE", "UPDATE", "ATTACH_ONLY"];
 
 function roundCurrency(value: unknown): number {
   const n = Number(value);
@@ -69,9 +72,22 @@ export async function POST(request: NextRequest) {
       : [];
 
     const selectedGrants = allGrants
-      .map((g, originalIndex) => ({ ...g, originalIndex }))
+      .map((g, originalIndex) => {
+        const op: PdfRecordOperation = VALID_OPERATIONS.includes(g.operation)
+          ? g.operation
+          : "CREATE";
+        return { ...g, operation: op, originalIndex };
+      })
       .filter((g) => g.include !== false);
-    const selectedProjects = allProjects.filter((p) => p.include !== false);
+
+    const selectedProjects = allProjects
+      .map((p) => {
+        const op: PdfRecordOperation = VALID_OPERATIONS.includes(p.operation)
+          ? p.operation
+          : "CREATE";
+        return { ...p, operation: op };
+      })
+      .filter((p) => p.include !== false);
 
     if (
       selectedGrants.length === 0 &&
@@ -88,8 +104,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validaciones básicas antes de mover el archivo
+    // Validaciones previas y comprobación estricta de autorización para modificaciones
     for (const g of selectedGrants) {
+      if (g.operation === "UPDATE") {
+        if (!g.existingGrantId) {
+          return NextResponse.json(
+            { error: `Falta el identificador de la subvención existente a modificar ("${g.title}").` },
+            { status: 400 }
+          );
+        }
+        if (g.authorized !== true) {
+          return NextResponse.json(
+            {
+              error: `Se requiere autorización explícita para modificar la subvención ya abierta "${g.title}". Marca la casilla de autorización o cambia a "Solo adjuntar PDF".`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      if (g.operation === "ATTACH_ONLY") {
+        if (!g.existingGrantId) {
+          return NextResponse.json(
+            { error: `Seleccione la subvención existente a la que desea adjuntar el PDF.` },
+            { status: 400 }
+          );
+        }
+        continue;
+      }
+
       if (!g.title?.trim() || !g.grantingBody?.trim()) {
         return NextResponse.json(
           { error: "Todas las subvenciones seleccionadas deben tener título y organismo otorgante." },
@@ -107,6 +150,33 @@ export async function POST(request: NextRequest) {
     }
 
     for (const p of selectedProjects) {
+      if (p.operation === "UPDATE") {
+        if (!p.existingProjectId) {
+          return NextResponse.json(
+            { error: `Falta el identificador del proyecto existente a modificar ("${p.name}").` },
+            { status: 400 }
+          );
+        }
+        if (p.authorized !== true) {
+          return NextResponse.json(
+            {
+              error: `Se requiere autorización explícita para modificar el expediente ya abierto "${p.name}". Marca la casilla de autorización o cambia a "Solo adjuntar PDF".`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      if (p.operation === "ATTACH_ONLY") {
+        if (!p.existingProjectId) {
+          return NextResponse.json(
+            { error: `Seleccione el proyecto existente al que desea adjuntar el PDF.` },
+            { status: 400 }
+          );
+        }
+        continue;
+      }
+
       if (!p.name?.trim()) {
         return NextResponse.json(
           { error: "Todos los proyectos seleccionados deben tener nombre." },
@@ -126,6 +196,7 @@ export async function POST(request: NextRequest) {
     promotedStoredName = promoted.storedName;
 
     const aiSummary = String(body.documentSummary || "").trim() || null;
+    const dateTag = new Date().toLocaleDateString("es-ES");
 
     const result = await prisma.$transaction(async (tx) => {
       // 1. Registrar el documento PDF en PostgreSQL
@@ -139,78 +210,166 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      const appendNote = async (target: { grantId?: string; projectId?: string }, text: string) => {
+        const clean = text.trim();
+        if (!clean) return;
+        const block = `[${dateTag} · ${promoted.originalName}]\n${clean}`;
+        const existing = await tx.note.findFirst({
+          where: {
+            grantId: target.grantId ?? null,
+            projectId: target.projectId ?? null,
+          },
+          orderBy: { updatedAt: "desc" },
+        });
+        if (existing) {
+          const merged = existing.content.trim()
+            ? `${existing.content.trim()}\n\n${block}`
+            : block;
+          await tx.note.update({
+            where: { id: existing.id },
+            data: { content: merged },
+          });
+        } else {
+          await tx.note.create({
+            data: {
+              grantId: target.grantId ?? null,
+              projectId: target.projectId ?? null,
+              content: block,
+            },
+          });
+        }
+      };
+
       const maxOrderRecord = await tx.grant.aggregate({
         _max: { displayOrder: true },
       });
       let nextOrder = (maxOrderRecord._max.displayOrder ?? -1) + 1;
 
-      const createdGrantIdByOriginalIndex = new Map<number, string>();
+      // Mapea el índice original en grants[] al UUID real (creado, actualizado o adjuntado)
+      const grantIdByOriginalIndex = new Map<number, string>();
       const createdGrantIds: string[] = [];
+      const updatedGrantIds: string[] = [];
       const createdProjectIds: string[] = [];
+      const updatedProjectIds: string[] = [];
 
       const today = new Date();
       const oneYearLater = new Date(today);
       oneYearLater.setUTCFullYear(oneYearLater.getUTCFullYear() + 1);
 
-      // 2. Crear subvenciones seleccionadas y vincularles el PDF + notas extraídas
+      // 2. Procesar Subvenciones (CREATE / UPDATE / ATTACH_ONLY)
       for (const g of selectedGrants) {
+        if (g.operation === "ATTACH_ONLY" && g.existingGrantId) {
+          const exists = await tx.grant.findUnique({
+            where: { id: g.existingGrantId },
+            select: { id: true },
+          });
+          if (!exists) {
+            throw new Error(`La subvención existente seleccionada ya no existe en la base de datos.`);
+          }
+          grantIdByOriginalIndex.set(g.originalIndex, exists.id);
+          await tx.grantDocument.upsert({
+            where: {
+              grantId_documentId: { grantId: exists.id, documentId: doc.id },
+            },
+            create: { grantId: exists.id, documentId: doc.id },
+            update: {},
+          });
+          await appendNote({ grantId: exists.id }, String(g.notes || ""));
+          continue;
+        }
+
         const resDate = parseIsoDate(g.resolutionDate, today);
         const justDate = parseIsoDate(g.justificationDeadline, oneYearLater);
         const status: GrantStatusType = VALID_GRANT_STATUSES.includes(g.status)
           ? g.status
           : "CONCEDIDA";
 
-        const createdGrant = await tx.grant.create({
-          data: {
-            title: g.title.trim(),
-            grantingBody: g.grantingBody.trim(),
-            totalAmount: roundCurrency(g.totalAmount),
-            resolutionDate: resDate,
-            justificationDeadline: justDate,
-            status,
-            displayOrder: nextOrder++,
-          },
-        });
-
-        createdGrantIdByOriginalIndex.set(g.originalIndex, createdGrant.id);
-        createdGrantIds.push(createdGrant.id);
-
-        await tx.grantDocument.create({
-          data: {
-            grantId: createdGrant.id,
-            documentId: doc.id,
-          },
-        });
-
-        const noteContent = String(g.notes || "").trim();
-        if (noteContent) {
-          await tx.note.create({
+        if (g.operation === "UPDATE" && g.existingGrantId) {
+          const updated = await tx.grant.update({
+            where: { id: g.existingGrantId },
             data: {
-              grantId: createdGrant.id,
-              content: `[Extraído de ${promoted.originalName}]\n${noteContent}`,
+              title: g.title.trim(),
+              grantingBody: g.grantingBody.trim(),
+              totalAmount: roundCurrency(g.totalAmount),
+              resolutionDate: resDate,
+              justificationDeadline: justDate,
+              status,
             },
           });
+
+          grantIdByOriginalIndex.set(g.originalIndex, updated.id);
+          updatedGrantIds.push(updated.id);
+
+          await tx.grantDocument.upsert({
+            where: {
+              grantId_documentId: { grantId: updated.id, documentId: doc.id },
+            },
+            create: { grantId: updated.id, documentId: doc.id },
+            update: {},
+          });
+          await appendNote({ grantId: updated.id }, String(g.notes || ""));
+        } else {
+          const createdGrant = await tx.grant.create({
+            data: {
+              title: g.title.trim(),
+              grantingBody: g.grantingBody.trim(),
+              totalAmount: roundCurrency(g.totalAmount),
+              resolutionDate: resDate,
+              justificationDeadline: justDate,
+              status,
+              displayOrder: nextOrder++,
+            },
+          });
+
+          grantIdByOriginalIndex.set(g.originalIndex, createdGrant.id);
+          createdGrantIds.push(createdGrant.id);
+
+          await tx.grantDocument.create({
+            data: {
+              grantId: createdGrant.id,
+              documentId: doc.id,
+            },
+          });
+          await appendNote({ grantId: createdGrant.id }, String(g.notes || ""));
         }
       }
 
-      // 3. Crear proyectos seleccionados, asignaciones de subvención y vincular PDF + notas
+      // 3. Procesar Proyectos (CREATE / UPDATE / ATTACH_ONLY)
       for (const p of selectedProjects) {
+        if (p.operation === "ATTACH_ONLY" && p.existingProjectId) {
+          const exists = await tx.project.findUnique({
+            where: { id: p.existingProjectId },
+            select: { id: true },
+          });
+          if (!exists) {
+            throw new Error(`El proyecto existente seleccionado ya no existe en la base de datos.`);
+          }
+          await tx.projectDocument.upsert({
+            where: {
+              projectId_documentId: { projectId: exists.id, documentId: doc.id },
+            },
+            create: { projectId: exists.id, documentId: doc.id },
+            update: {},
+          });
+          await appendNote({ projectId: exists.id }, String(p.notes || ""));
+          continue;
+        }
+
         const status: ProjectStatusType = VALID_PROJECT_STATUSES.includes(p.status)
           ? p.status
           : "PLANIFICADO";
-
         const adminFileNumber = (p.adminFileNumber || "").trim() || "PENDIENTE";
         const budgetModFileNumber = (p.budgetModFileNumber || "").trim() || "PENDIENTE";
         const totalBudget = roundCurrency(p.totalBudget);
         const ownFundsAmount = roundCurrency(p.ownFundsAmount);
 
-        // Resolver subvención vinculada (prioridad: nueva subvención del PDF -> subvención existente)
+        // Resolver subvención vinculada
         let targetGrantId: string | null = null;
         if (
           typeof p.linkedNewGrantIndex === "number" &&
-          createdGrantIdByOriginalIndex.has(p.linkedNewGrantIndex)
+          grantIdByOriginalIndex.has(p.linkedNewGrantIndex)
         ) {
-          targetGrantId = createdGrantIdByOriginalIndex.get(p.linkedNewGrantIndex)!;
+          targetGrantId = grantIdByOriginalIndex.get(p.linkedNewGrantIndex)!;
         } else if (p.linkedExistingGrantId) {
           const exists = await tx.grant.findUnique({
             where: { id: p.linkedExistingGrantId },
@@ -221,51 +380,87 @@ export async function POST(request: NextRequest) {
 
         const allocatedAmount = targetGrantId ? roundCurrency(p.allocatedAmount) : 0;
 
-        const createdProject = await tx.project.create({
-          data: {
-            name: p.name.trim(),
-            description: p.description?.trim() || null,
-            totalBudget,
-            ownFundsAmount,
-            adminFileNumber,
-            budgetModFileNumber,
-            status,
-            ...(targetGrantId && allocatedAmount > 0
-              ? {
-                  projectGrants: {
-                    create: [
-                      {
-                        grantId: targetGrantId,
-                        allocatedAmount,
-                      },
-                    ],
-                  },
-                }
-              : {}),
-          },
-        });
-
-        createdProjectIds.push(createdProject.id);
-
-        await tx.projectDocument.create({
-          data: {
-            projectId: createdProject.id,
-            documentId: doc.id,
-          },
-        });
-
-        const noteContent = String(p.notes || "").trim();
-        if (noteContent) {
-          await tx.note.create({
+        if (p.operation === "UPDATE" && p.existingProjectId) {
+          const updatedProject = await tx.project.update({
+            where: { id: p.existingProjectId },
             data: {
-              projectId: createdProject.id,
-              content: `[Extraído de ${promoted.originalName}]\n${noteContent}`,
+              name: p.name.trim(),
+              description: p.description?.trim() || null,
+              totalBudget,
+              ownFundsAmount,
+              adminFileNumber,
+              budgetModFileNumber,
+              status,
             },
           });
+
+          if (targetGrantId && allocatedAmount > 0) {
+            await tx.projectGrant.upsert({
+              where: {
+                projectId_grantId: {
+                  projectId: updatedProject.id,
+                  grantId: targetGrantId,
+                },
+              },
+              create: {
+                projectId: updatedProject.id,
+                grantId: targetGrantId,
+                allocatedAmount,
+              },
+              update: {
+                allocatedAmount,
+              },
+            });
+          }
+
+          updatedProjectIds.push(updatedProject.id);
+
+          await tx.projectDocument.upsert({
+            where: {
+              projectId_documentId: { projectId: updatedProject.id, documentId: doc.id },
+            },
+            create: { projectId: updatedProject.id, documentId: doc.id },
+            update: {},
+          });
+          await appendNote({ projectId: updatedProject.id }, String(p.notes || ""));
+        } else {
+          const createdProject = await tx.project.create({
+            data: {
+              name: p.name.trim(),
+              description: p.description?.trim() || null,
+              totalBudget,
+              ownFundsAmount,
+              adminFileNumber,
+              budgetModFileNumber,
+              status,
+              ...(targetGrantId && allocatedAmount > 0
+                ? {
+                    projectGrants: {
+                      create: [
+                        {
+                          grantId: targetGrantId,
+                          allocatedAmount,
+                        },
+                      ],
+                    },
+                  }
+                : {}),
+            },
+          });
+
+          createdProjectIds.push(createdProject.id);
+
+          await tx.projectDocument.create({
+            data: {
+              projectId: createdProject.id,
+              documentId: doc.id,
+            },
+          });
+          await appendNote({ projectId: createdProject.id }, String(p.notes || ""));
         }
       }
 
-      // 4. Vincular a subvenciones/proyectos existentes si se solicitaron explícitamente
+      // 4. Vincular adicionalmente a subvenciones/proyectos existentes si se eligieron abajo
       for (const existingGrantId of attachToGrantIds) {
         await tx.grantDocument
           .upsert({
@@ -293,7 +488,9 @@ export async function POST(request: NextRequest) {
       return {
         documentId: doc.id,
         createdGrantIds,
+        updatedGrantIds,
         createdProjectIds,
+        updatedProjectIds,
       };
     });
 
@@ -309,7 +506,6 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    // Si falló la transacción en BD tras promover el archivo, limpiarlo de disco
     if (promotedStoredName) {
       await deleteDocumentFile(promotedStoredName);
     }

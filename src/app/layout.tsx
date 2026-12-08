@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { DEFAULT_ORGANIZATION_NAME } from "@/lib/org-config";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SIGESUB · Gestión y Trazabilidad de Subvenciones Públicas",
+  title: `SIGESUB · ${DEFAULT_ORGANIZATION_NAME}`,
   description:
     "Plataforma institucional para el control presupuestario, seguimiento de subvenciones concedidas, proyectos de inversión y expedientes vinculados.",
 };

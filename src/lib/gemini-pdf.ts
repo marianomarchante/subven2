@@ -4,8 +4,10 @@ import {
   ExtractedProjectDraft,
   GrantStatusType,
   PdfImportMode,
+  PdfRecordOperation,
   ProjectStatusType,
 } from "@/types/domain";
+import { getDefaultTargetEntityLabel } from "@/lib/org-config";
 
 export interface ExistingGrantContext {
   id: string;
@@ -13,6 +15,21 @@ export interface ExistingGrantContext {
   grantingBody: string;
   totalAmount: number;
   availableAmount: number;
+  resolutionDate: string;
+  justificationDeadline: string;
+  status: GrantStatusType;
+}
+
+export interface ExistingProjectContext {
+  id: string;
+  name: string;
+  description: string | null;
+  totalBudget: number;
+  ownFundsAmount: number;
+  adminFileNumber: string;
+  budgetModFileNumber: string;
+  status: ProjectStatusType;
+  linkedGrantIds: string[];
 }
 
 export interface GeminiPdfExtractionOutput {
@@ -49,56 +66,75 @@ const RESPONSE_SCHEMA = {
     targetEntityDetected: {
       type: Type.STRING,
       description:
-        "Nombre completo (y CIF si consta) de la entidad o ayuntamiento destinatario/beneficiario sobre el que se ha filtrado la extracción (ej. 'AYUNTAMIENTO DE VILLARTA DE SAN JUAN (P1309700A)'). Cadena vacía si el documento no identifica destinatario concreto.",
+        "Nombre completo y CIF de la entidad/ayuntamiento sobre la que se ha filtrado la extracción (ej. 'AYUNTAMIENTO DE VILLARTA DE SAN JUAN (P1309700A)').",
     },
     documentSummary: {
       type: Type.STRING,
       description:
-        "Resumen ejecutivo breve (2-3 líneas en español) centrado EXCLUSIVAMENTE en la entidad destinataria/beneficiaria, indicando órgano emisor, convocatoria, finalidad e importe concreto asignado a esa entidad.",
+        "Resumen ejecutivo breve (2-3 líneas en español) centrado EXCLUSIVAMENTE en el organismo titular, indicando órgano emisor, convocatoria, objeto, importes y si actualiza algún expediente ya abierto.",
     },
     grants: {
       type: Type.ARRAY,
       description:
-        "Subvenciones, ayudas o transferencias detectadas en el PDF. Dejar vacío si el modo solicitado es solo proyectos o si no hay subvenciones.",
+        "Subvenciones detectadas para la entidad titular (ya sean nuevas o actualizaciones de una subvención ya abierta en el catálogo).",
       items: {
         type: Type.OBJECT,
         properties: {
+          action: {
+            type: Type.STRING,
+            enum: ["CREATE", "UPDATE"],
+            description:
+              "UPDATE si el PDF corresponde a una subvención ya abierta en el catálogo de subvenciones existentes (por convocatoria, organismo, expediente otorgante o finalidad coincidente); CREATE si es una subvención nueva.",
+          },
+          existingGrantId: {
+            type: Type.STRING,
+            description:
+              "UUID exacto de la subvención existente del catálogo cuando action='UPDATE'. Cadena vacía si action='CREATE'.",
+          },
+          matchReason: {
+            type: Type.STRING,
+            description:
+              "Si action='UPDATE', explicación concisa en español de por qué coincide con ese expediente abierto y qué cambios propone el nuevo PDF (ej. ampliación de plazo, modificación de importe, cambio de estado o nueva resolución). Cadena vacía si action='CREATE'.",
+          },
           title: {
             type: Type.STRING,
-            description: "Denominación oficial o título descriptivo de la subvención/ayuda.",
+            description:
+              "Denominación oficial de la subvención. Si action='UPDATE' y el título no cambia, conserva el título existente.",
           },
           grantingBody: {
             type: Type.STRING,
-            description:
-              "Administración u organismo otorgante (Ministerio, Consejería, Diputación, UE, etc.).",
+            description: "Administración u organismo otorgante.",
           },
           totalAmount: {
             type: Type.NUMBER,
             description:
-              "Importe total concedido en euros (número positivo sin símbolos ni separadores de miles).",
+              "Importe total concedido en euros para la entidad titular (si action='UPDATE' y el PDF no modifica el importe, conserva el importe existente).",
           },
           resolutionDate: {
             type: Type.STRING,
             description:
-              "Fecha de resolución o concesión en formato estricto YYYY-MM-DD. Si no consta exactamente, usa la fecha del documento o la fecha actual.",
+              "Fecha de resolución en formato estricto YYYY-MM-DD (si action='UPDATE' y no cambia, conserva la existente).",
           },
           justificationDeadline: {
             type: Type.STRING,
             description:
-              "Fecha límite de justificación o ejecución en formato estricto YYYY-MM-DD. Si solo aparece un plazo en meses, calcúlala desde resolutionDate; si no consta, suma 1 año a resolutionDate.",
+              "Fecha límite de justificación en formato estricto YYYY-MM-DD (si el PDF amplía o fija un nuevo plazo, pon el nuevo; si action='UPDATE' y no cambia, conserva la existente).",
           },
           status: {
             type: Type.STRING,
             enum: ["CONCEDIDA", "EN_EJECUCION", "JUSTIFICADA", "CERRADA"],
-            description: "Estado más adecuado según el documento (por defecto CONCEDIDA).",
+            description: "Estado adecuado tras aplicar este documento.",
           },
           notes: {
             type: Type.STRING,
             description:
-              "Resumen breve de condiciones clave, obligaciones de publicidad, plazos intermedios o número de convocatoria/BDNS extraídos del PDF.",
+              "Referencias clave extraídas del PDF (expediente otorgante, CVE, BDNS, acuerdos, plazos, condiciones o motivo de la actualización).",
           },
         },
         required: [
+          "action",
+          "existingGrantId",
+          "matchReason",
           "title",
           "grantingBody",
           "totalAmount",
@@ -112,52 +148,70 @@ const RESPONSE_SCHEMA = {
     projects: {
       type: Type.ARRAY,
       description:
-        "Proyectos, obras, contratos, suministros o actuaciones de gasto detectadas en el PDF. Dejar vacío si el modo solicitado es solo subvenciones o si no hay proyectos.",
+        "Proyectos/expedientes de gasto detectados para la entidad titular (ya sean nuevos o actualizaciones de un proyecto ya abierto en el catálogo).",
       items: {
         type: Type.OBJECT,
         properties: {
+          action: {
+            type: Type.STRING,
+            enum: ["CREATE", "UPDATE"],
+            description:
+              "UPDATE si el PDF corresponde a un proyecto/expediente ya abierto en el catálogo (coincide por nº de expediente administrativo, modificación presupuestaria, obra/actuación o denominación equivalente); CREATE si es un proyecto nuevo.",
+          },
+          existingProjectId: {
+            type: Type.STRING,
+            description:
+              "UUID exacto del proyecto existente del catálogo cuando action='UPDATE'. Cadena vacía si action='CREATE'.",
+          },
+          matchReason: {
+            type: Type.STRING,
+            description:
+              "Si action='UPDATE', explicación clara en español de por qué coincide con ese expediente abierto y qué campos propone actualizar el PDF (ej. asigna nº de expediente administrativo, añade fondos propios, cambia presupuesto o estado). Cadena vacía si action='CREATE'.",
+          },
           name: {
             type: Type.STRING,
-            description: "Nombre oficial del proyecto o actuación.",
+            description:
+              "Nombre oficial del proyecto. Si action='UPDATE' y no hay cambio de denominación, conserva el nombre existente.",
           },
           description: {
             type: Type.STRING,
-            description: "Descripción técnica/administrativa concisa del proyecto (2-4 líneas).",
+            description:
+              "Descripción técnica/administrativa concisa (si action='UPDATE' y el PDF aporta detalles adicionales, enriquécela sin perder información relevante).",
           },
           totalBudget: {
             type: Type.NUMBER,
             description:
-              "Presupuesto total del proyecto en euros (IVA incluido si aplica, número positivo).",
+              "Presupuesto total del proyecto en euros (si action='UPDATE' y el PDF no cambia el presupuesto, conserva el existente).",
           },
           ownFundsAmount: {
             type: Type.NUMBER,
             description:
-              "Aportación de fondos propios municipales/entidad en euros (0 si está financiado al 100% con subvención).",
+              "Aportación de fondos propios municipales en euros (si action='UPDATE' y no cambia, conserva el existente).",
           },
           adminFileNumber: {
             type: Type.STRING,
             description:
-              "Número de expediente administrativo o de contratación si figura en el PDF (ej. EXP-2026/0012). Si no aparece, indicar 'PENDIENTE'.",
+              "Número de expediente administrativo municipal. Si action='UPDATE' y el PDF no indica uno nuevo, conserva el existente; si no existe, usa 'PENDIENTE'.",
           },
           budgetModFileNumber: {
             type: Type.STRING,
             description:
-              "Número de expediente de modificación presupuestaria o partida/aplicación presupuestaria si figura. Si no aparece, indicar 'PENDIENTE'.",
+              "Número de expediente de modificación presupuestaria. Si action='UPDATE' y el PDF no indica uno nuevo, conserva el existente; si no existe, usa 'PENDIENTE'.",
           },
           status: {
             type: Type.STRING,
             enum: ["PLANIFICADO", "EN_CURSO", "FINALIZADO"],
-            description: "Estado del proyecto según el documento (por defecto PLANIFICADO).",
+            description: "Estado del proyecto tras aplicar este documento.",
           },
           linkedNewGrantIndex: {
             type: Type.INTEGER,
             description:
-              "Índice base 0 dentro de grants[] si este proyecto se financia con una subvención extraída de este mismo PDF. Usar -1 si no aplica.",
+              "Índice base 0 dentro de grants[] si este proyecto se vincula con una subvención del mismo PDF (creada o actualizada en grants[]). Usar -1 si no aplica.",
           },
           linkedExistingGrantId: {
             type: Type.STRING,
             description:
-              "UUID exacto de una subvención ya existente (del catálogo proporcionado) si el documento hace referencia clara a ella y no se crea en grants[]. Cadena vacía si no aplica.",
+              "UUID exacto de una subvención ya existente del catálogo si corresponde y no está en grants[]. Cadena vacía si no aplica.",
           },
           allocatedAmount: {
             type: Type.NUMBER,
@@ -167,10 +221,13 @@ const RESPONSE_SCHEMA = {
           notes: {
             type: Type.STRING,
             description:
-              "Observaciones útiles para seguimiento: plazos de licitación/ejecución, contratista, órgano de contratación, partida presupuestaria o hitos.",
+              "Observaciones clave extraídas de este PDF (adjudicatario, licitación, certificación, partida presupuestaria, hitos o resumen del cambio).",
           },
         },
         required: [
+          "action",
+          "existingProjectId",
+          "matchReason",
           "name",
           "description",
           "totalBudget",
@@ -225,6 +282,7 @@ export async function analyzePdfWithGemini(params: {
   mode: PdfImportMode;
   targetEntity?: string;
   existingGrants: ExistingGrantContext[];
+  existingProjects: ExistingProjectContext[];
 }): Promise<GeminiPdfExtractionOutput> {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
@@ -237,61 +295,82 @@ export async function analyzePdfWithGemini(params: {
   const ai = new GoogleGenAI({ apiKey });
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const explicitEntity = (params.targetEntity || "").trim();
-
-  const entityInstruction = explicitEntity
-    ? `ENTIDAD BENEFICIARIA OBJETIVO (OBLIGATORIO): "${explicitEntity}".
-   Debes extraer ÚNICA Y EXCLUSIVAMENTE la subvención, importe y proyectos pertenecientes a "${explicitEntity}" (buscando su nombre y/o CIF en todas las páginas y tablas del PDF).
-   IGNORA POR COMPLETO a todos los demás ayuntamientos, EATIMs o beneficiarios que aparezcan en tablas colectivas y NUNCA uses el importe "TOTAL" global de la resolución provincial/autonómica/estatal.`
-    : `DETECCIÓN OBLIGATORIA DE ENTIDAD DESTINATARIA (CRÍTICO PARA NOTIFICACIONES COLECTIVAS):
-   Primero inspecciona la cabecera de la página 1 del PDF para identificar a quién va dirigida la notificación o resolución (campos como "Nombre:", "Destinatario:", "Entidad:", "Ayuntamiento de...", "Número de documento:" / "CIF:").
-   - Si el documento está dirigido a un Ayuntamiento o entidad concreta (por ejemplo, "AYUNTAMIENTO DE VILLARTA DE SAN JUAN", CIF "P1309700A") y además contiene una tabla o listado colectivo con múltiples ayuntamientos/EATIMs/beneficiarios:
-     * Busca en TODAS las páginas la fila o apartado exacto de ESA entidad destinataria (verificando nombre y CIF).
-     * Extrae ÚNICA Y EXCLUSIVAMENTE la subvención, el importe y las actuaciones/proyectos correspondientes a ESA entidad destinataria.
-     * IGNORA Y DESCARTA por completo las filas del resto de municipios/entidades de la tabla.
-     * NUNCA pongas el importe "TOTAL" global de todos los municipios como importe concedido; usa únicamente el importe de la fila de la entidad destinataria.
-   - Indica siempre la entidad identificada en el campo targetEntityDetected.`;
+  const organizationLabel =
+    (params.targetEntity || "").trim() || getDefaultTargetEntityLabel();
 
   const modeInstruction: Record<PdfImportMode, string> = {
-    AUTO: "Analiza el documento y extrae automáticamente subvenciones, proyectos o ambos correspondientes a la entidad destinataria según lo que contenga el PDF.",
+    AUTO: "Analiza el documento y detecta automáticamente subvenciones, proyectos o ambos correspondientes al organismo titular, indicando para cada uno si corresponde a un expediente YA ABIERTO (action='UPDATE') o a uno NUEVO (action='CREATE').",
     GRANT:
-      "El usuario desea generar ÚNICAMENTE registros de SUBVENCIONES de la entidad destinataria a partir de este PDF. Extrae sus subvenciones en grants[] y deja projects[] vacío.",
+      "El usuario desea trabajar ÚNICAMENTE con SUBVENCIONES del organismo titular a partir de este PDF (nuevas o actualización de existentes). Deja projects[] vacío.",
     PROJECT:
-      "El usuario desea generar ÚNICAMENTE registros de PROYECTOS/EXPEDIENTES de la entidad destinataria a partir de este PDF. Extrae sus proyectos en projects[], deja grants[] vacío y vincula cada proyecto con alguna subvención existente del catálogo solo si hay correspondencia clara.",
-    BOTH: "El usuario desea extraer TANTO SUBVENCIONES como PROYECTOS de la entidad destinataria, vinculando los proyectos con las subvenciones mediante linkedNewGrantIndex y allocatedAmount para que el presupuesto cuadre.",
+      "El usuario desea trabajar ÚNICAMENTE con PROYECTOS/EXPEDIENTES del organismo titular a partir de este PDF (nuevos o actualización de existentes). Deja grants[] vacío y vincula cada proyecto con alguna subvención existente si procede.",
+    BOTH: "El usuario desea extraer/actualizar TANTO SUBVENCIONES como PROYECTOS del organismo titular, vinculándolos entre sí.",
   };
 
-  const catalogText =
+  const grantsCatalogText =
     params.existingGrants.length > 0
       ? params.existingGrants
-          .slice(0, 40)
+          .slice(0, 50)
           .map(
             (g) =>
-              `- ID="${g.id}" | Título="${g.title}" | Organismo="${g.grantingBody}" | Concedido=${g.totalAmount}€ | Disponible=${g.availableAmount}€`
+              `- GRANT_ID="${g.id}" | Título="${g.title}" | Organismo="${g.grantingBody}" | Concedido=${g.totalAmount}€ | Disponible=${g.availableAmount}€ | Resolución=${g.resolutionDate.slice(
+                0,
+                10
+              )} | Justificación=${g.justificationDeadline.slice(0, 10)} | Estado=${g.status}`
           )
           .join("\n")
-      : "(No hay subvenciones registradas todavía en la base de datos)";
+      : "(No hay subvenciones abiertas todavía en la base de datos)";
 
-  const prompt = `Eres un técnico experto de Intervención y Gestión de Subvenciones de la Administración Pública Española (sistema SIGESUB).
-Analiza minuciosamente el documento PDF adjunto ("${params.originalName}") y extrae los datos estructurados en JSON para dar de alta registros en SIGESUB.
+  const projectsCatalogText =
+    params.existingProjects.length > 0
+      ? params.existingProjects
+          .slice(0, 60)
+          .map(
+            (p) =>
+              `- PROJECT_ID="${p.id}" | Nombre="${p.name}" | Presupuesto=${p.totalBudget}€ | FondosPropios=${p.ownFundsAmount}€ | ExpAdmin="${p.adminFileNumber}" | ExpModPres="${p.budgetModFileNumber}" | Estado=${p.status} | SubvencionesVinculadas=[${p.linkedGrantIds.join(
+                ", "
+              )}]`
+          )
+          .join("\n")
+      : "(No hay proyectos/expedientes abiertos todavía en la base de datos)";
+
+  const prompt = `Eres un técnico experto de Intervención y Gestión de Subvenciones del organismo titular: "${organizationLabel}" (sistema SIGESUB).
+Analiza minuciosamente el documento PDF adjunto ("${params.originalName}") y extrae los datos estructurados en JSON para crear nuevos registros O proponer modificaciones sobre expedientes YA ABIERTOS.
 
 Fecha de referencia de hoy: ${todayIso}
+Organismo titular fijo de la aplicación: ${organizationLabel}
 Instrucción de modo: ${modeInstruction[params.mode]}
 
-${entityInstruction}
+REGLA CRÍTICA 1 — ORGANISMO TITULAR EXCLUSIVO ("${organizationLabel}"):
+- Esta aplicación pertenece exclusivamente a "${organizationLabel}".
+- Si el PDF es una resolución colectiva, notificación de Diputación, BOP, BOE o listado con varios ayuntamientos/EATIMs/entidades, recorre TODAS las páginas hasta la última y extrae ÚNICA Y EXCLUSIVAMENTE la fila, subvención, importe y actuaciones correspondientes a "${organizationLabel}" (coincidiendo por nombre y/o CIF).
+- IGNORA POR COMPLETO a todos los demás ayuntamientos/entidades y NUNCA uses el importe "TOTAL" provincial/global.
+- Devuelve "${organizationLabel}" (o la forma exacta con CIF encontrada en el PDF) en targetEntityDetected.
 
-Reglas estrictas de extracción:
-1. Lee todas las páginas hasta la última (las tablas alfabéticas de municipios suelen terminar en las últimas páginas; no te detengas en la página 1).
-2. Todos los importes deben ser números en euros (sin símbolo €, sin puntos de miles; usa punto decimal si hay céntimos). Ejemplo: "63.000,00" -> 63000.
-3. Si la fila o resolución de la entidad destinataria describe varias actuaciones dentro de un único importe global sin desglosar cuánto cuesta cada una (por ejemplo: "RENOVACIÓN DE INSTALACIONES EN PISCINA MUNICIPAL. MEJORA RED DE SANEAMIENTO DE AGUA" por 63.000,00 €), NO dupliques los 63.000 € en dos proyectos ni inventes un reparto: crea UN único proyecto que recoja esas actuaciones con el presupuesto exacto de esa fila (63000) vinculado a la subvención (allocatedAmount: 63000, ownFundsAmount: 0). Solo crea múltiples proyectos separados si el PDF indica el importe concreto de cada proyecto por separado.
-4. Si un proyecto está financiado con una subvención extraída del mismo PDF, indica su índice en linkedNewGrantIndex (0, 1, 2...) y el importe asignado en allocatedAmount, de forma que allocatedAmount + ownFundsAmount ≈ totalBudget siempre que los datos del documento lo permitan.
-5. Si no figura el número de expediente administrativo municipal o de modificación presupuestaria, escribe "PENDIENTE" (nunca inventes números de expediente). Incluye el número de expediente del organismo otorgante (ej. DPCR2026/67480, DPCR2026/77732, código CVE) en el campo notes.
-6. Fechas siempre en formato YYYY-MM-DD. Si falta la fecha límite de justificación, calcula un plazo coherente según el texto o suma 1 año a la fecha de resolución.
-7. En el campo notes incluye referencias útiles encontradas en el PDF (número de expediente otorgante, fecha de acuerdo de Junta de Gobierno/resolución, código BDNS/CVE, BOE/BOP, órgano firmante, condiciones de justificación, plazos de recurso o ejecución).
-8. Nunca inventes importes inexistentes: si un importe no consta en el documento, usa 0 para que el usuario lo complete en la pantalla de revisión.
+REGLA CRÍTICA 2 — DETECCIÓN DE EXPEDIENTES YA ABIERTOS (CREATE vs UPDATE):
+- Revisa cuidadosamente los catálogos de SUBVENCIONES YA ABIERTAS y PROYECTOS/EXPEDIENTES YA ABIERTOS que aparecen al final de este prompt.
+- Si el PDF se refiere a una subvención YA ABIERTA (misma convocatoria/plan, organismo, expediente otorgante o resolución previa que ahora se modifica, amplía plazo, abona, justifica o liquida):
+  * Marca action = "UPDATE" y pon su UUID exacto en existingGrantId.
+  * Explica claramente en matchReason por qué coincide y qué campos cambian (o si solo aporta nueva documentación al expediente).
+  * Conserva los valores actuales en los campos que el PDF NO modifique, y pon los nuevos valores solo en los campos que el PDF actualice (por ejemplo: nuevo plazo de justificación, importe reajustado, nuevo estado EN_EJECUCION / JUSTIFICADA / CERRADA).
+- Si el PDF se refiere a un PROYECTO / EXPEDIENTE YA ABIERTO (coincide por número de expediente administrativo, número de modificación presupuestaria, obra/actuación similar como piscina/saneamiento/pavimentación o referencia a la misma subvención):
+  * Marca action = "UPDATE" y pon su UUID exacto en existingProjectId.
+  * Explica claramente en matchReason por qué coincide y qué campos propone actualizar (por ejemplo: pasa Exp. Administrativo de "PENDIENTE" al número real del decreto, añade Exp. Modificación Presupuestaria, ajusta presupuesto total o fondos propios, cambia estado a EN_CURSO o FINALIZADO).
+  * Conserva los datos actuales del expediente en los campos que este PDF no cambie (¡nunca sobrescribas un nº de expediente existente con "PENDIENTE"!).
+- Si NO coincide con ningún registro abierto, marca action = "CREATE" y deja existingGrantId / existingProjectId vacío.
 
-Catálogo de subvenciones ya existentes en SIGESUB (úsalas en linkedExistingGrantId solo si el PDF se refiere inequívocamente a alguna de ellas):
-${catalogText}`;
+REGLAS ADICIONALES DE EXTRACCIÓN:
+1. Todos los importes son números en euros (sin € ni puntos de miles; usa punto decimal si hay céntimos). Ejemplo: "63.000,00" -> 63000.
+2. Si una única fila de tabla enumera varias actuaciones bajo un único importe global sin desglosar precios individuales, crea (o actualiza) UN único proyecto por ese importe global para mantener el cuadre al 100%, sin duplicar cantidades.
+3. Si un proyecto se vincula con una subvención presente en grants[] (sea CREATE o UPDATE), indica su índice base 0 en linkedNewGrantIndex y el importe en allocatedAmount. Si se vincula a una subvención existente que NO aparece en grants[], pon su UUID en linkedExistingGrantId.
+4. Para registros NUEVOS, si no aparece nº de expediente administrativo municipal o de modificación presupuestaria, escribe "PENDIENTE". Incluye los códigos de expediente externos (Diputación, CVE, BDNS, decreto, acuerdo) en notes.
+5. Fechas siempre en formato YYYY-MM-DD.
+
+=== CATÁLOGO DE SUBVENCIONES YA ABIERTAS EN SIGESUB ===
+${grantsCatalogText}
+
+=== CATÁLOGO DE PROYECTOS / EXPEDIENTES YA ABIERTOS EN SIGESUB ===
+${projectsCatalogText}`;
 
   const response = await ai.models.generateContent({
     model,
@@ -335,24 +414,68 @@ ${catalogText}`;
     throw new Error("No se pudo interpretar la respuesta estructurada de Gemini.");
   }
 
-  const existingGrantIds = new Set(params.existingGrants.map((g) => g.id));
+  const existingGrantMap = new Map(params.existingGrants.map((g) => [g.id, g]));
+  const existingProjectMap = new Map(params.existingProjects.map((p) => [p.id, p]));
 
-  const rawGrants = params.mode === "PROJECT" ? [] : Array.isArray(parsed.grants) ? parsed.grants : [];
+  const rawGrants =
+    params.mode === "PROJECT"
+      ? []
+      : Array.isArray(parsed.grants)
+      ? parsed.grants
+      : [];
+
   const grants: ExtractedGrantDraft[] = rawGrants
     .map((g): ExtractedGrantDraft => {
-      const resolutionDate = sanitizeDate(g.resolutionDate, todayIso);
+      const rawExistingId =
+        typeof g.existingGrantId === "string" ? g.existingGrantId.trim() : "";
+      const matchedGrant = existingGrantMap.get(rawExistingId) ?? null;
+      const isUpdate =
+        String(g.action || "").toUpperCase() === "UPDATE" && matchedGrant !== null;
+      const operation: PdfRecordOperation = isUpdate ? "UPDATE" : "CREATE";
+
+      const fallbackResDate = matchedGrant
+        ? matchedGrant.resolutionDate.slice(0, 10)
+        : todayIso;
+      const resolutionDate = sanitizeDate(g.resolutionDate, fallbackResDate);
+      const fallbackJustDate = matchedGrant
+        ? matchedGrant.justificationDeadline.slice(0, 10)
+        : addOneYear(resolutionDate);
       const justificationDeadline = sanitizeDate(
         g.justificationDeadline,
-        addOneYear(resolutionDate)
+        fallbackJustDate
       );
-      const rawStatus = String(g.status || "CONCEDIDA").toUpperCase() as GrantStatusType;
-      const status = VALID_GRANT_STATUSES.includes(rawStatus) ? rawStatus : "CONCEDIDA";
+
+      const rawStatus = String(
+        g.status || matchedGrant?.status || "CONCEDIDA"
+      ).toUpperCase() as GrantStatusType;
+      const status = VALID_GRANT_STATUSES.includes(rawStatus)
+        ? rawStatus
+        : matchedGrant?.status ?? "CONCEDIDA";
+
+      const parsedAmount = roundMoney(g.totalAmount);
 
       return {
         include: true,
-        title: String(g.title || "Subvención sin título").trim().slice(0, 260),
-        grantingBody: String(g.grantingBody || "Administración Pública").trim().slice(0, 260),
-        totalAmount: roundMoney(g.totalAmount),
+        operation,
+        existingGrantId: matchedGrant ? matchedGrant.id : null,
+        matchReason: isUpdate
+          ? String(g.matchReason || "").trim() ||
+            `Coincide con la subvención ya abierta "${matchedGrant.title}".`
+          : "",
+        // Seguridad: toda modificación sobre un registro existente empieza SIN autorizar
+        authorized: !isUpdate,
+        title:
+          String(g.title || matchedGrant?.title || "Subvención sin título")
+            .trim()
+            .slice(0, 260),
+        grantingBody:
+          String(
+            g.grantingBody || matchedGrant?.grantingBody || "Administración Pública"
+          )
+            .trim()
+            .slice(0, 260),
+        totalAmount:
+          parsedAmount > 0 ? parsedAmount : matchedGrant?.totalAmount ?? 0,
         resolutionDate,
         justificationDeadline,
         status,
@@ -361,24 +484,49 @@ ${catalogText}`;
     })
     .filter((g) => g.title.length > 0);
 
-  const rawProjects = params.mode === "GRANT" ? [] : Array.isArray(parsed.projects) ? parsed.projects : [];
+  const rawProjects =
+    params.mode === "GRANT"
+      ? []
+      : Array.isArray(parsed.projects)
+      ? parsed.projects
+      : [];
+
   const projects: ExtractedProjectDraft[] = rawProjects
     .map((p): ExtractedProjectDraft => {
-      const rawStatus = String(p.status || "PLANIFICADO").toUpperCase() as ProjectStatusType;
-      const status = VALID_PROJECT_STATUSES.includes(rawStatus) ? rawStatus : "PLANIFICADO";
+      const rawExistingProjId =
+        typeof p.existingProjectId === "string" ? p.existingProjectId.trim() : "";
+      const matchedProject = existingProjectMap.get(rawExistingProjId) ?? null;
+      const isUpdate =
+        String(p.action || "").toUpperCase() === "UPDATE" &&
+        matchedProject !== null;
+      const operation: PdfRecordOperation = isUpdate ? "UPDATE" : "CREATE";
 
-      const rawIdx = typeof p.linkedNewGrantIndex === "number" ? Math.trunc(p.linkedNewGrantIndex) : -1;
+      const rawStatus = String(
+        p.status || matchedProject?.status || "PLANIFICADO"
+      ).toUpperCase() as ProjectStatusType;
+      const status = VALID_PROJECT_STATUSES.includes(rawStatus)
+        ? rawStatus
+        : matchedProject?.status ?? "PLANIFICADO";
+
+      const rawIdx =
+        typeof p.linkedNewGrantIndex === "number"
+          ? Math.trunc(p.linkedNewGrantIndex)
+          : -1;
       const linkedNewGrantIndex =
         rawIdx >= 0 && rawIdx < grants.length ? rawIdx : null;
 
-      const rawExistingId =
-        typeof p.linkedExistingGrantId === "string" ? p.linkedExistingGrantId.trim() : "";
+      const rawExistingGrantId =
+        typeof p.linkedExistingGrantId === "string"
+          ? p.linkedExistingGrantId.trim()
+          : "";
       const linkedExistingGrantId =
-        linkedNewGrantIndex === null && existingGrantIds.has(rawExistingId)
-          ? rawExistingId
+        linkedNewGrantIndex === null && existingGrantMap.has(rawExistingGrantId)
+          ? rawExistingGrantId
           : null;
 
-      const totalBudget = roundMoney(p.totalBudget);
+      const parsedBudget = roundMoney(p.totalBudget);
+      const totalBudget =
+        parsedBudget > 0 ? parsedBudget : matchedProject?.totalBudget ?? 0;
       const ownFundsAmount = roundMoney(p.ownFundsAmount);
       let allocatedAmount = roundMoney(p.allocatedAmount);
 
@@ -390,15 +538,37 @@ ${catalogText}`;
         allocatedAmount = 0;
       }
 
+      const rawAdminFile = String(p.adminFileNumber || "").trim();
+      const adminFileNumber =
+        rawAdminFile && rawAdminFile.toUpperCase() !== "PENDIENTE"
+          ? rawAdminFile.slice(0, 120)
+          : matchedProject?.adminFileNumber || "PENDIENTE";
+
+      const rawBudgetModFile = String(p.budgetModFileNumber || "").trim();
+      const budgetModFileNumber =
+        rawBudgetModFile && rawBudgetModFile.toUpperCase() !== "PENDIENTE"
+          ? rawBudgetModFile.slice(0, 120)
+          : matchedProject?.budgetModFileNumber || "PENDIENTE";
+
       return {
         include: true,
-        name: String(p.name || "Proyecto sin título").trim().slice(0, 260),
-        description: String(p.description || "").trim(),
+        operation,
+        existingProjectId: matchedProject ? matchedProject.id : null,
+        matchReason: isUpdate
+          ? String(p.matchReason || "").trim() ||
+            `Coincide con el proyecto ya abierto "${matchedProject.name}" (${matchedProject.adminFileNumber}).`
+          : "",
+        // Seguridad: toda modificación sobre un registro existente empieza SIN autorizar
+        authorized: !isUpdate,
+        name: String(p.name || matchedProject?.name || "Proyecto sin título")
+          .trim()
+          .slice(0, 260),
+        description:
+          String(p.description || "").trim() || matchedProject?.description || "",
         totalBudget,
         ownFundsAmount,
-        adminFileNumber: String(p.adminFileNumber || "PENDIENTE").trim().slice(0, 120) || "PENDIENTE",
-        budgetModFileNumber:
-          String(p.budgetModFileNumber || "PENDIENTE").trim().slice(0, 120) || "PENDIENTE",
+        adminFileNumber,
+        budgetModFileNumber,
         status,
         linkedNewGrantIndex,
         linkedExistingGrantId,
@@ -423,7 +593,7 @@ ${catalogText}`;
   }
 
   const targetEntityDetected =
-    String(parsed.targetEntityDetected || "").trim() || explicitEntity || null;
+    String(parsed.targetEntityDetected || "").trim() || organizationLabel;
 
   return {
     model,

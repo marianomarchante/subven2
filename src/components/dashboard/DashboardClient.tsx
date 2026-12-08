@@ -765,12 +765,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           setGrants(freshData.grants);
           setProjects(freshData.projects);
           setNotes(freshData.notes);
-          if (summary.firstProjectId) {
-            setSelectedGrantId(summary.firstGrantId ?? null);
-            setSelectedProjectId(summary.firstProjectId);
+          if (summary.focusProjectId) {
+            setSelectedGrantId(summary.focusGrantId ?? null);
+            setSelectedProjectId(summary.focusProjectId);
             setNoteContextMode("PROJECT");
-          } else if (summary.firstGrantId) {
-            setSelectedGrantId(summary.firstGrantId);
+          } else if (summary.focusGrantId) {
+            setSelectedGrantId(summary.focusGrantId);
             setSelectedProjectId(null);
             setNoteContextMode("GRANT");
           }

@@ -38,6 +38,8 @@ services:
       UPLOADS_DIR: /app/uploads
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      ORGANIZATION_NAME: ${ORGANIZATION_NAME:-Ayuntamiento de Villarta de San Juan}
+      ORGANIZATION_CIF: ${ORGANIZATION_CIF:-P1309700A}
     volumes:
       - subven2_uploads:/app/uploads
     ports:
