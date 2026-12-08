@@ -335,6 +335,40 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     [projects, selectedProjectId]
   );
 
+  // Conjunto de subvenciones y proyectos vinculados a resaltar visualmente al seleccionar
+  const { highlightedGrantIds, highlightedProjectIds } = React.useMemo(() => {
+    const grantSet = new Set<string>();
+    const projectSet = new Set<string>();
+
+    if (selectedProjectObj) {
+      projectSet.add(selectedProjectObj.id);
+      for (const alloc of selectedProjectObj.allocations) {
+        grantSet.add(alloc.grantId);
+      }
+      if (selectedGrantId) {
+        grantSet.add(selectedGrantId);
+      }
+      // Resaltar también los demás proyectos vinculados a la(s) misma(s) subvención(es)
+      for (const p of projects) {
+        if (p.allocations.some((a) => grantSet.has(a.grantId))) {
+          projectSet.add(p.id);
+        }
+      }
+    } else if (selectedGrantObj) {
+      grantSet.add(selectedGrantObj.id);
+      for (const p of projects) {
+        if (p.allocations.some((a) => a.grantId === selectedGrantObj.id)) {
+          projectSet.add(p.id);
+        }
+      }
+    }
+
+    return {
+      highlightedGrantIds: grantSet,
+      highlightedProjectIds: projectSet,
+    };
+  }, [selectedGrantObj, selectedProjectObj, selectedGrantId, projects]);
+
   // Drag & Drop con actualización optimista inmediata + persistencia en PostgreSQL
   const handleReorderGrants = async (reorderedFiltered: GrantDTO[]) => {
     const filteredIds = new Set(reorderedFiltered.map((g) => g.id));
@@ -799,6 +833,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           grants={filteredGrants}
           totalGrantsCount={grants.length}
           selectedGrantId={selectedGrantId}
+          highlightedGrantIds={highlightedGrantIds}
           onSelectGrant={handleSelectGrant}
           onReorderGrants={handleReorderGrants}
           onEditGrant={(grant) => {
@@ -831,6 +866,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           allGrants={grants}
           selectedGrant={selectedGrantObj}
           selectedProjectId={selectedProjectId}
+          highlightedProjectIds={highlightedProjectIds}
           onSelectProject={handleSelectProject}
           onClearGrantFilter={() => handleSelectGrant(null)}
           onCreateProject={() => {

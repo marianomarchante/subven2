@@ -38,6 +38,7 @@ interface ProjectsColumnProps {
   allGrants: GrantDTO[];
   selectedGrant: GrantDTO | null;
   selectedProjectId: string | null;
+  highlightedProjectIds: Set<string>;
   onSelectProject: (projectId: string | null) => void;
   onClearGrantFilter: () => void;
   onCreateProject: () => void;
@@ -71,6 +72,7 @@ export function ProjectsColumn({
   allGrants,
   selectedGrant,
   selectedProjectId,
+  highlightedProjectIds,
   onSelectProject,
   onClearGrantFilter,
   onCreateProject,
@@ -371,6 +373,7 @@ export function ProjectsColumn({
           projects.map((project) => {
             const statusInfo = PROJECT_STATUS_MAP[project.status];
             const isSelected = selectedProjectId === project.id;
+            const isLinked = highlightedProjectIds.has(project.id);
             const isExpanded = expandedIds.has(project.id);
 
             return (
@@ -384,6 +387,8 @@ export function ProjectsColumn({
                 } ${
                   isSelected
                     ? "pastel-card-selected"
+                    : isLinked
+                    ? "pastel-card-linked"
                     : "pastel-card hover:shadow-xs"
                 }`}
               >

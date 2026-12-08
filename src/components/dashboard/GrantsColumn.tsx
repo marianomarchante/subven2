@@ -46,6 +46,7 @@ interface GrantsColumnProps {
   grants: GrantDTO[];
   totalGrantsCount: number;
   selectedGrantId: string | null;
+  highlightedGrantIds: Set<string>;
   onSelectGrant: (grantId: string | null) => void;
   onReorderGrants: (newOrderedGrants: GrantDTO[]) => void;
   onEditGrant: (grant: GrantDTO) => void;
@@ -77,6 +78,7 @@ const STATUS_BADGE_MAP: Record<
 interface SortableGrantCardProps {
   grant: GrantDTO;
   isSelected: boolean;
+  isLinked: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onSelect: () => void;
@@ -88,6 +90,7 @@ interface SortableGrantCardProps {
 function SortableGrantCard({
   grant,
   isSelected,
+  isLinked,
   isExpanded,
   onToggleExpand,
   onSelect,
@@ -125,6 +128,8 @@ function SortableGrantCard({
           ? "pastel-card-selected shadow-xl opacity-95"
           : isSelected
           ? "pastel-card-selected"
+          : isLinked
+          ? "pastel-card-linked"
           : "pastel-card hover:shadow-xs"
       }`}
     >
@@ -323,6 +328,7 @@ export function GrantsColumn({
   grants,
   totalGrantsCount,
   selectedGrantId,
+  highlightedGrantIds,
   onSelectGrant,
   onReorderGrants,
   onEditGrant,
@@ -618,6 +624,7 @@ export function GrantsColumn({
                   key={grant.id}
                   grant={grant}
                   isSelected={selectedGrantId === grant.id}
+                  isLinked={highlightedGrantIds.has(grant.id)}
                   isExpanded={expandedIds.has(grant.id)}
                   onToggleExpand={() => toggleExpand(grant.id)}
                   onSelect={() =>

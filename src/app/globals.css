@@ -220,9 +220,16 @@ body {
 }
 
 .pastel-card-selected {
-  background-color: var(--pastel-card-bg);
+  background-color: var(--pastel-accent-soft);
+  background-color: color-mix(in srgb, var(--pastel-accent-soft) 86%, var(--pastel-accent) 14%);
   border-color: var(--pastel-accent);
-  box-shadow: 0 0 0 2px var(--pastel-accent-soft), 0 4px 12px -2px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 0 0 2px var(--pastel-accent-soft), 0 4px 12px -2px rgba(0, 0, 0, 0.08);
+}
+
+.pastel-card-linked {
+  background-color: var(--pastel-accent-soft);
+  border-color: var(--pastel-accent);
+  box-shadow: 0 0 0 1px var(--pastel-accent-soft), 0 2px 8px -2px rgba(0, 0, 0, 0.05);
 }
 
 .pastel-subtle-box {
