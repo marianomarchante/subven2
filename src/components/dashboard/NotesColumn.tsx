@@ -24,6 +24,11 @@ import { DocumentDTO, GrantDTO, NoteDTO, ProjectDTO } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import {
+  getAwardIndicatorTooltip,
+  getBudgetModIndicatorTooltip,
+  hasGeneratedBudgetModExpediente,
+} from "@/lib/project-indicators";
 
 interface NotesColumnProps {
   notes: NoteDTO[];
@@ -261,9 +266,31 @@ export function NotesColumn({
 
           {activeContext.type === "PROJECT" && activeContext.project && (
             <div className="mt-1 space-y-0.5">
-              <p className="font-medium text-slate-900 line-clamp-1 text-[11px]">
-                {activeContext.project.name}
-              </p>
+              <div className="flex items-center justify-between gap-1.5">
+                <p className="min-w-0 flex-1 font-medium text-slate-900 line-clamp-1 text-[11px]">
+                  {activeContext.project.name}
+                </p>
+                <div className="flex shrink-0 items-center gap-1">
+                  {activeContext.project.contractAwarded && (
+                    <span
+                      className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-emerald-600 bg-emerald-100 text-[9px] font-extrabold leading-none text-emerald-800"
+                      title={getAwardIndicatorTooltip(activeContext.project)}
+                      aria-label="Contrato adjudicado"
+                    >
+                      A
+                    </span>
+                  )}
+                  {hasGeneratedBudgetModExpediente(activeContext.project) && (
+                    <span
+                      className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-indigo-600 bg-indigo-100 text-[9px] font-extrabold leading-none text-indigo-800"
+                      title={getBudgetModIndicatorTooltip(activeContext.project)}
+                      aria-label="Expediente de generación de crédito generado"
+                    >
+                      G
+                    </span>
+                  )}
+                </div>
+              </div>
               <p className="font-mono text-[10px] text-emerald-800">
                 {activeContext.project.adminFileNumber} ·{" "}
                 {activeContext.project.budgetModFileNumber}

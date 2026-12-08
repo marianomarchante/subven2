@@ -32,6 +32,11 @@ import { GrantDTO, ProjectDTO, ProjectStatusType } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
+import {
+  getAwardIndicatorTooltip,
+  getBudgetModIndicatorTooltip,
+  hasGeneratedBudgetModExpediente,
+} from "@/lib/project-indicators";
 
 interface ProjectsColumnProps {
   projects: ProjectDTO[];
@@ -388,6 +393,7 @@ export function ProjectsColumn({
             const isSelected = selectedProjectId === project.id;
             const isLinked = highlightedProjectIds.has(project.id);
             const isExpanded = expandedIds.has(project.id);
+            const hasBudgetMod = hasGeneratedBudgetModExpediente(project);
 
             return (
               <article
@@ -405,29 +411,51 @@ export function ProjectsColumn({
                     : "pastel-card hover:shadow-xs"
                 }`}
               >
-                {/* Fila Principal (siempre visible): Título del Proyecto + Desplegar/Minimizar */}
+                {/* Fila Principal (siempre visible): Título del Proyecto + Iconos A / G + Desplegar/Minimizar */}
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-800 leading-snug">
+                  <h3 className="min-w-0 flex-1 text-sm font-bold text-slate-800 leading-snug">
                     {project.name}
                   </h3>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleExpand(project.id);
-                    }}
-                    aria-expanded={isExpanded}
-                    className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
-                    title={isExpanded ? "Minimizar proyecto" : "Desplegar detalles del proyecto"}
-                    aria-label={isExpanded ? "Minimizar proyecto" : "Desplegar proyecto"}
-                  >
-                    {isExpanded ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4" />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {project.contractAwarded && (
+                      <span
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-emerald-600 bg-emerald-100 text-[10px] font-extrabold leading-none text-emerald-800 shadow-2xs"
+                        title={getAwardIndicatorTooltip(project)}
+                        aria-label="Contrato adjudicado"
+                      >
+                        A
+                      </span>
                     )}
-                  </button>
+
+                    {hasBudgetMod && (
+                      <span
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-indigo-600 bg-indigo-100 text-[10px] font-extrabold leading-none text-indigo-800 shadow-2xs"
+                        title={getBudgetModIndicatorTooltip(project)}
+                        aria-label="Expediente de generación de crédito generado"
+                      >
+                        G
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(project.id);
+                      }}
+                      aria-expanded={isExpanded}
+                      className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                      title={isExpanded ? "Minimizar proyecto" : "Desplegar detalles del proyecto"}
+                      aria-label={isExpanded ? "Minimizar proyecto" : "Desplegar proyecto"}
+                    >
+                      {isExpanded ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Detalle completo del Proyecto (solo visible al desplegar) */}
