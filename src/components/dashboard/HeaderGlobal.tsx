@@ -5,6 +5,7 @@ import {
   Check,
   Command,
   FileSearch,
+  FileSpreadsheet,
   FileUp,
   Landmark,
   Palette,
@@ -29,6 +30,7 @@ interface HeaderGlobalProps {
   onOpenNewGrant: () => void;
   onOpenNewProject: () => void;
   onOpenPdfImport: () => void;
+  onOpenBudgetMod: () => void;
   onOpenCommandModal: () => void;
   totalGrantsAmount: number;
   totalAllocatedAmount: number;
@@ -46,6 +48,7 @@ export function HeaderGlobal({
   onOpenNewGrant,
   onOpenNewProject,
   onOpenPdfImport,
+  onOpenBudgetMod,
   onOpenCommandModal,
   activeTheme,
   onThemeChange,
@@ -245,6 +248,17 @@ export function HeaderGlobal({
             )}
           </div>
 
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenBudgetMod}
+            className="border-sky-200 bg-sky-50/90 text-sky-900 hover:bg-sky-100/90 hover:text-sky-950"
+            title="Generar los 4 PDFs del expediente de modificación presupuestaria (Generación de Crédito)"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-sky-700" />
+            <span className="hidden xl:inline">Mod. Presupuestaria</span>
+            <span className="xl:hidden">Mod. Presup.</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"

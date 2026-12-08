@@ -26,6 +26,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Edit3,
+  FileSpreadsheet,
   FileText,
   FilterX,
   GripVertical,
@@ -52,6 +53,7 @@ interface GrantsColumnProps {
   onEditGrant: (grant: GrantDTO) => void;
   onDeleteGrant: (grant: GrantDTO) => void;
   onOpenNoteForGrant: (grantId: string) => void;
+  onOpenBudgetModForGrant: (grantId: string) => void;
   isReordering?: boolean;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
@@ -85,6 +87,7 @@ interface SortableGrantCardProps {
   onEdit: () => void;
   onDelete: () => void;
   onOpenNote: () => void;
+  onOpenBudgetMod: () => void;
 }
 
 function SortableGrantCard({
@@ -97,6 +100,7 @@ function SortableGrantCard({
   onEdit,
   onDelete,
   onOpenNote,
+  onOpenBudgetMod,
 }: SortableGrantCardProps) {
   const {
     attributes,
@@ -201,6 +205,14 @@ function SortableGrantCard({
                   className="flex items-center gap-0.5"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <button
+                    type="button"
+                    onClick={onOpenBudgetMod}
+                    className="rounded p-1 text-sky-600 hover:bg-sky-50 hover:text-sky-800"
+                    title="Generar expediente de modificación presupuestaria (4 PDFs)"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={onOpenNote}
@@ -334,6 +346,7 @@ export function GrantsColumn({
   onEditGrant,
   onDeleteGrant,
   onOpenNoteForGrant,
+  onOpenBudgetModForGrant,
   isReordering,
   searchQuery,
   onSearchQueryChange,
@@ -633,6 +646,7 @@ export function GrantsColumn({
                   onEdit={() => onEditGrant(grant)}
                   onDelete={() => onDeleteGrant(grant)}
                   onOpenNote={() => onOpenNoteForGrant(grant.id)}
+                  onOpenBudgetMod={() => onOpenBudgetModForGrant(grant.id)}
                 />
               ))}
             </SortableContext>

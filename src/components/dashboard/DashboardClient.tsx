@@ -28,6 +28,7 @@ import { DeleteGrantDialog } from "@/components/modals/DeleteGrantDialog";
 import { ProjectModal } from "@/components/modals/ProjectModal";
 import { CommandSearchModal } from "@/components/modals/CommandSearchModal";
 import { PdfImportModal } from "@/components/modals/PdfImportModal";
+import { BudgetModModal } from "@/components/modals/BudgetModModal";
 import { PASTEL_THEMES, PastelThemeId } from "@/lib/themes";
 
 interface DashboardClientProps {
@@ -193,6 +194,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   const [commandModalOpen, setCommandModalOpen] = React.useState(false);
   const [pdfModalOpen, setPdfModalOpen] = React.useState(false);
+  const [budgetModModalOpen, setBudgetModModalOpen] = React.useState(false);
+  const [budgetModGrantId, setBudgetModGrantId] = React.useState<string | null>(null);
   const [isReordering, setIsReordering] = React.useState(false);
 
   // Atajo global Cmd+K / Ctrl+K
@@ -819,6 +822,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           setProjectModalOpen(true);
         }}
         onOpenPdfImport={() => setPdfModalOpen(true)}
+        onOpenBudgetMod={() => {
+          setBudgetModGrantId(selectedGrantId);
+          setBudgetModModalOpen(true);
+        }}
         onOpenCommandModal={() => setCommandModalOpen(true)}
         totalGrantsAmount={totalGrantsAmount}
         totalAllocatedAmount={totalAllocatedAmount}
@@ -845,6 +852,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             setSelectedGrantId(grantId);
             setSelectedProjectId(null);
             setNoteContextMode("GRANT");
+          }}
+          onOpenBudgetModForGrant={(grantId) => {
+            setBudgetModGrantId(grantId);
+            setBudgetModModalOpen(true);
           }}
           isReordering={isReordering}
           searchQuery={grantSearch}
@@ -927,6 +938,22 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             setSelectedProjectId(null);
             setNoteContextMode("GRANT");
           }
+        }}
+      />
+
+      <BudgetModModal
+        open={budgetModModalOpen}
+        onClose={() => setBudgetModModalOpen(false)}
+        grants={grants}
+        projects={projects}
+        initialGrantId={budgetModGrantId}
+        onGenerated={(freshData, grantId) => {
+          setGrants(freshData.grants);
+          setProjects(freshData.projects);
+          setNotes(freshData.notes);
+          setSelectedGrantId(grantId);
+          setSelectedProjectId(null);
+          setNoteContextMode("GRANT");
         }}
       />
 
