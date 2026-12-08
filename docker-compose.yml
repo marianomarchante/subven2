@@ -1,25 +1,30 @@
 services:
   db:
     image: postgres:15-alpine
-    container_name: subven2-db-1
+    container_name: subven2-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
       POSTGRES_DB: ${POSTGRES_DB:-subven2_db}
+      TZ: Europe/Madrid
     volumes:
       - subven2_pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-5435}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-subven2_db}"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - subven2-net
 
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: subven2-web-1
+    container_name: subven2-app
     restart: unless-stopped
     depends_on:
       db:
@@ -27,15 +32,24 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password123}@db:5432/${POSTGRES_DB:-subven2_db}?schema=public
-      AUTO_SEED: ${AUTO_SEED:-true}
+      TZ: Europe/Madrid
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-subven2_db}?schema=public
+      AUTO_SEED: ${AUTO_SEED:-false}
     ports:
-      - "${APP_PORT:-3006}:3000"
+      - "${APP_HTTP_PORT:-3003}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - subven2-net
 
 volumes:
   subven2_pgdata:
     name: subven2_postgres_data
 
 networks:
-  default:
-    name: subven2_default
+  subven2-net:
+    driver: bridge

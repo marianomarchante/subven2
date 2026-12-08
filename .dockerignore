@@ -6,5 +6,13 @@ README.md
 .next
 .git
 .env
-.env*.local
+.env.*
+!.env.example
 *.tsbuildinfo
+*.bat
+*.sql
+ServidorLocal
+subven2-main
+backups
+scripts
+deploy.tar.gz
