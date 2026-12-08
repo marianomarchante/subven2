@@ -414,7 +414,7 @@ export function NotesColumn({
               Sin documentos PDF adjuntos en este expediente.
             </p>
           ) : (
-            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
               {activeDocuments.map((doc) => (
                 <div
                   key={doc.id}

@@ -261,7 +261,13 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        // Asignar createdAt decreciente (01 más reciente -> 04) para que al ordenar por
+        // fecha descendente en el panel aparezcan siempre en orden 01, 02, 03, 04.
+        const baseTs = Date.now();
         for (const item of persistedFiles) {
+          const orderedCreatedAt = new Date(
+            baseTs + (persistedFiles.length - item.meta.stepNumber) * 1000
+          );
           const doc = await tx.document.create({
             data: {
               originalName: item.originalName,
@@ -269,17 +275,22 @@ export async function POST(request: NextRequest) {
               mimeType: "application/pdf",
               sizeBytes: item.sizeBytes,
               aiSummary: `${item.meta.title} — Expediente de modificación presupuestaria ${expedienteNumber} (Generación de crédito).`,
+              createdAt: orderedCreatedAt,
             },
           });
 
           await tx.grantDocument.create({
-            data: { grantId, documentId: doc.id },
+            data: { grantId, documentId: doc.id, createdAt: orderedCreatedAt },
           });
 
           for (const projectId of linkedProjectIds) {
             await tx.projectDocument
               .create({
-                data: { projectId, documentId: doc.id },
+                data: {
+                  projectId,
+                  documentId: doc.id,
+                  createdAt: orderedCreatedAt,
+                },
               })
               .catch(() => {});
           }

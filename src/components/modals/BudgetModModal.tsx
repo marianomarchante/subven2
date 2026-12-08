@@ -239,12 +239,20 @@ export function BudgetModModal({
     [grants, projects]
   );
 
+  const wasOpenRef = React.useRef(false);
+
   React.useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false;
       setError(null);
       setGeneratedDocs(null);
       return;
     }
+    // Solo inicializar al abrir el modal (evita borrar la pantalla de resultados cuando
+    // onGenerated refresca `grants` y `projects` en el padre tras generar los 4 PDFs).
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     const targetId =
       (initialGrantId && grants.some((g) => g.id === initialGrantId)
         ? initialGrantId
