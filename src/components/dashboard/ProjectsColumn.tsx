@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Coins,
+  Download,
   Edit3,
   FileSpreadsheet,
   FileText,
@@ -12,6 +13,7 @@ import {
   FolderKanban,
   Landmark,
   NotebookPen,
+  Paperclip,
   Plus,
   Trash2,
   Wallet,
@@ -337,6 +339,48 @@ export function ProjectsColumn({
                     )}
                   </div>
                 </div>
+
+                {/* Fila 5: Documentación PDF Incorporada al Expediente */}
+                {project.documents && project.documents.length > 0 && (
+                  <div
+                    className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 mr-0.5">
+                      <Paperclip className="h-3 w-3" />
+                      Documentos ({project.documents.length}):
+                    </span>
+                    {project.documents.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="inline-flex items-center overflow-hidden rounded-md border border-rose-200/80 bg-rose-50/70 text-[11px] text-rose-950"
+                      >
+                        <a
+                          href={`/api/documents/${doc.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 font-medium hover:bg-rose-100/80 transition-colors"
+                          title={
+                            doc.aiSummary
+                              ? `${doc.originalName} — ${doc.aiSummary}`
+                              : `Ver PDF: ${doc.originalName}`
+                          }
+                        >
+                          <FileText className="h-3 w-3 shrink-0 text-rose-600" />
+                          <span className="max-w-[200px] truncate">{doc.originalName}</span>
+                        </a>
+                        <a
+                          href={`/api/documents/${doc.id}?download=1`}
+                          className="border-l border-rose-200/80 px-1.5 py-0.5 text-rose-600 hover:bg-rose-100/90 hover:text-rose-800"
+                          title={`Descargar ${doc.originalName}`}
+                          aria-label={`Descargar ${doc.originalName}`}
+                        >
+                          <Download className="h-3 w-3" />
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </article>
             );
           })

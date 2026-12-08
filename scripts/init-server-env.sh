@@ -26,6 +26,8 @@ POSTGRES_DB=subven2_db
 POSTGRES_LOCAL_PORT=5435
 
 AUTO_SEED=false
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.5-flash-lite
 EOF
 
 chmod 600 "$ENV_FILE"

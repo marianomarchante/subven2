@@ -27,6 +27,7 @@ import { GrantModal } from "@/components/modals/GrantModal";
 import { DeleteGrantDialog } from "@/components/modals/DeleteGrantDialog";
 import { ProjectModal } from "@/components/modals/ProjectModal";
 import { CommandSearchModal } from "@/components/modals/CommandSearchModal";
+import { PdfImportModal } from "@/components/modals/PdfImportModal";
 import { PASTEL_THEMES, PastelThemeId } from "@/lib/themes";
 
 interface DashboardClientProps {
@@ -177,6 +178,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   );
 
   const [commandModalOpen, setCommandModalOpen] = React.useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = React.useState(false);
   const [isReordering, setIsReordering] = React.useState(false);
 
   // Atajo global Cmd+K / Ctrl+K
@@ -281,9 +283,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   // CRUD Subvención
   const handleUpsertGrant = async (input: UpsertGrantInput) => {
+    let createdId: string | undefined;
     if (!isFallbackMode) {
       const res = await upsertGrantAction(input);
       if (!res.success) return res;
+      createdId = res.data?.id;
     }
 
     const nowIso = new Date().toISOString();
@@ -308,7 +312,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       );
     } else {
       const newGrant: GrantDTO = {
-        id: crypto.randomUUID(),
+        id: createdId ?? crypto.randomUUID(),
         title: input.title,
         grantingBody: input.grantingBody,
         totalAmount: input.totalAmount,
@@ -322,6 +326,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         createdAt: nowIso,
         updatedAt: nowIso,
         allocations: [],
+        documents: [],
       };
       nextGrantsList = [...grants, newGrant];
     }
@@ -359,13 +364,18 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   // CRUD Proyecto
   const handleUpsertProject = async (input: UpsertProjectInput) => {
+    let savedId: string | undefined;
     if (!isFallbackMode) {
       const res = await upsertProjectAction(input);
       if (!res.success) return res;
+      savedId = res.data?.id;
     }
 
     const nowIso = new Date().toISOString();
-    const projectId = input.id ?? crypto.randomUUID();
+    const projectId = input.id ?? savedId ?? crypto.randomUUID();
+    const existingProject = input.id
+      ? projects.find((p) => p.id === input.id)
+      : undefined;
 
     const mappedAllocations: ProjectDTO["allocations"] = input.allocations.map(
       (a) => {
@@ -393,9 +403,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       adminFileNumber: input.adminFileNumber,
       budgetModFileNumber: input.budgetModFileNumber,
       status: input.status,
-      createdAt: nowIso,
+      createdAt: existingProject?.createdAt ?? nowIso,
       updatedAt: nowIso,
       allocations: mappedAllocations,
+      documents: existingProject?.documents ?? [],
     };
 
     const nextProjectsList = input.id
@@ -495,6 +506,128 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     [isFallbackMode]
   );
 
+  // Adjuntar PDF directamente a una subvención o proyecto existente
+  const handleAttachDocument = React.useCallback(
+    async (payload: {
+      file: File;
+      grantId: string | null;
+      projectId: string | null;
+    }) => {
+      try {
+        const formData = new FormData();
+        formData.append("file", payload.file);
+        if (payload.grantId) formData.append("grantId", payload.grantId);
+        if (payload.projectId) formData.append("projectId", payload.projectId);
+
+        const res = await fetch("/api/documents/attach", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok || !data.document) {
+          return {
+            success: false,
+            error: data.error || "No se pudo adjuntar el PDF.",
+          };
+        }
+
+        const newDoc = data.document;
+        if (payload.grantId) {
+          setGrants((prev) =>
+            prev.map((g) =>
+              g.id === payload.grantId
+                ? { ...g, documents: [newDoc, ...(g.documents ?? [])] }
+                : g
+            )
+          );
+        }
+        if (payload.projectId) {
+          setProjects((prev) =>
+            prev.map((p) =>
+              p.id === payload.projectId
+                ? { ...p, documents: [newDoc, ...(p.documents ?? [])] }
+                : p
+            )
+          );
+        }
+        return { success: true };
+      } catch (err) {
+        return {
+          success: false,
+          error:
+            err instanceof Error ? err.message : "Error de red al subir el PDF.",
+        };
+      }
+    },
+    []
+  );
+
+  // Quitar / eliminar documento PDF de una subvención o proyecto
+  const handleDeleteDocument = React.useCallback(
+    async (payload: {
+      documentId: string;
+      grantId: string | null;
+      projectId: string | null;
+    }) => {
+      try {
+        const params = new URLSearchParams();
+        if (payload.grantId) params.set("grantId", payload.grantId);
+        if (payload.projectId) params.set("projectId", payload.projectId);
+
+        const res = await fetch(
+          `/api/documents/${payload.documentId}?${params.toString()}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          return {
+            success: false,
+            error: data.error || "No se pudo quitar el documento.",
+          };
+        }
+
+        if (payload.grantId) {
+          setGrants((prev) =>
+            prev.map((g) =>
+              g.id === payload.grantId
+                ? {
+                    ...g,
+                    documents: (g.documents ?? []).filter(
+                      (d) => d.id !== payload.documentId
+                    ),
+                  }
+                : g
+            )
+          );
+        }
+        if (payload.projectId) {
+          setProjects((prev) =>
+            prev.map((p) =>
+              p.id === payload.projectId
+                ? {
+                    ...p,
+                    documents: (p.documents ?? []).filter(
+                      (d) => d.id !== payload.documentId
+                    ),
+                  }
+                : p
+            )
+          );
+        }
+        return { success: true };
+      } catch (err) {
+        return {
+          success: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Error al eliminar el documento.",
+        };
+      }
+    },
+    []
+  );
+
   const activeNoteContext = React.useMemo(() => {
     if (noteContextMode === "PROJECT" && selectedProjectObj) {
       return {
@@ -557,6 +690,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           setEditingProject(null);
           setProjectModalOpen(true);
         }}
+        onOpenPdfImport={() => setPdfModalOpen(true)}
         onOpenCommandModal={() => setCommandModalOpen(true)}
         totalGrantsAmount={totalGrantsAmount}
         totalAllocatedAmount={totalAllocatedAmount}
@@ -616,10 +750,33 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             setNoteContextMode("GENERAL");
           }}
           onSaveNote={handleSaveNote}
+          onAttachDocument={handleAttachDocument}
+          onDeleteDocument={handleDeleteDocument}
         />
       </main>
 
-      {/* Modales CRUD y Buscador Unificado */}
+      {/* Modales CRUD, Importador PDF con IA y Buscador Unificado */}
+      <PdfImportModal
+        open={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        existingGrants={grants}
+        existingProjects={projects}
+        onCommitted={(freshData, summary) => {
+          setGrants(freshData.grants);
+          setProjects(freshData.projects);
+          setNotes(freshData.notes);
+          if (summary.firstProjectId) {
+            setSelectedGrantId(summary.firstGrantId ?? null);
+            setSelectedProjectId(summary.firstProjectId);
+            setNoteContextMode("PROJECT");
+          } else if (summary.firstGrantId) {
+            setSelectedGrantId(summary.firstGrantId);
+            setSelectedProjectId(null);
+            setNoteContextMode("GRANT");
+          }
+        }}
+      />
+
       <GrantModal
         open={grantModalOpen}
         onClose={() => setGrantModalOpen(false)}

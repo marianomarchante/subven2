@@ -22,6 +22,7 @@ import {
   Building2,
   CalendarClock,
   Edit3,
+  FileText,
   FilterX,
   GripVertical,
   Landmark,
@@ -221,6 +222,32 @@ function SortableGrantCard({
               {grant.allocations.length === 1 ? "proyecto" : "proyectos"}
             </span>
           </div>
+
+          {/* Documentos PDF incorporados a la subvención */}
+          {grant.documents && grant.documents.length > 0 && (
+            <div
+              className="flex flex-wrap gap-1 border-t border-slate-100 pt-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {grant.documents.map((doc) => (
+                <a
+                  key={doc.id}
+                  href={`/api/documents/${doc.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-200/80 bg-rose-50/70 px-2 py-0.5 text-[10px] font-medium text-rose-900 hover:bg-rose-100/80 transition-colors"
+                  title={
+                    doc.aiSummary
+                      ? `${doc.originalName} — ${doc.aiSummary}`
+                      : `Abrir PDF: ${doc.originalName}`
+                  }
+                >
+                  <FileText className="h-3 w-3 shrink-0 text-rose-600" />
+                  <span className="truncate max-w-[180px]">{doc.originalName}</span>
+                </a>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

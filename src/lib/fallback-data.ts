@@ -41,6 +41,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 135000,
         },
       ],
+      documents: [],
     },
     {
       id: "11111111-1111-4111-8111-111111111102",
@@ -65,6 +66,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 420000,
         },
       ],
+      documents: [],
     },
     {
       id: "11111111-1111-4111-8111-111111111103",
@@ -89,6 +91,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 55000,
         },
       ],
+      documents: [],
     },
     {
       id: "11111111-1111-4111-8111-111111111104",
@@ -113,6 +116,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 95000,
         },
       ],
+      documents: [],
     },
   ],
   projects: [
@@ -142,6 +146,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 230000,
         },
       ],
+      documents: [],
     },
     {
       id: "22222222-2222-4222-8222-222222222202",
@@ -177,6 +182,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 85000,
         },
       ],
+      documents: [],
     },
     {
       id: "22222222-2222-4222-8222-222222222203",
@@ -211,6 +217,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 55000,
         },
       ],
+      documents: [],
     },
     {
       id: "22222222-2222-4222-8222-222222222204",
@@ -238,6 +245,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
           allocatedAmount: 135000,
         },
       ],
+      documents: [],
     },
   ],
   notes: [

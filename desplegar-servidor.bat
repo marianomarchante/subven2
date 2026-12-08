@@ -90,6 +90,7 @@ tar -czf "%ARCHIVE_PATH%" ^
     --exclude="ServidorLocal" ^
     --exclude="subven2-main" ^
     --exclude="backups" ^
+    --exclude="uploads" ^
     --exclude="*.sql" ^
     --exclude="*.bat" ^
     .

@@ -4,14 +4,20 @@ import * as React from "react";
 import {
   Check,
   Clock,
+  Download,
+  ExternalLink,
+  FileText,
   FolderKanban,
   Globe,
   Landmark,
   Loader2,
   NotebookPen,
+  Paperclip,
+  Plus,
   Save,
+  Trash2,
 } from "lucide-react";
-import { GrantDTO, NoteDTO, ProjectDTO } from "@/types/domain";
+import { DocumentDTO, GrantDTO, NoteDTO, ProjectDTO } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -28,6 +34,22 @@ interface NotesColumnProps {
     grantId: string | null;
     projectId: string | null;
   }) => Promise<{ success: boolean; updatedAt?: string; error?: string }>;
+  onAttachDocument?: (payload: {
+    file: File;
+    grantId: string | null;
+    projectId: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
+  onDeleteDocument?: (payload: {
+    documentId: string;
+    grantId: string | null;
+    projectId: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function NotesColumn({
@@ -35,7 +57,20 @@ export function NotesColumn({
   activeContext,
   onSwitchToGeneral,
   onSaveNote,
+  onAttachDocument,
+  onDeleteDocument,
 }: NotesColumnProps) {
+  const attachInputRef = React.useRef<HTMLInputElement>(null);
+  const [isUploadingDoc, setIsUploadingDoc] = React.useState(false);
+  const [deletingDocId, setDeletingDocId] = React.useState<string | null>(null);
+  const [docError, setDocError] = React.useState<string | null>(null);
+
+  const activeDocuments: DocumentDTO[] =
+    activeContext.type === "GRANT" && activeContext.grant
+      ? activeContext.grant.documents ?? []
+      : activeContext.type === "PROJECT" && activeContext.project
+      ? activeContext.project.documents ?? []
+      : [];
   const currentGrantId =
     activeContext.type === "GRANT" && activeContext.grant
       ? activeContext.grant.id
@@ -226,6 +261,145 @@ export function NotesColumn({
           )}
         </div>
       </div>
+
+      {/* Documentación PDF Adjunta al Expediente/Subvención */}
+      {activeContext.type !== "GENERAL" && (
+        <div className="shrink-0 border-b border-slate-200/70 bg-white/60 px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+              <Paperclip className="h-3.5 w-3.5 text-rose-600" />
+              Documentos PDF ({activeDocuments.length})
+            </span>
+
+            {onAttachDocument && (
+              <>
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    setDocError(null);
+                    setIsUploadingDoc(true);
+                    try {
+                      const res = await onAttachDocument({
+                        file,
+                        grantId: currentGrantId,
+                        projectId: currentProjectId,
+                      });
+                      if (!res.success && res.error) {
+                        setDocError(res.error);
+                      }
+                    } finally {
+                      setIsUploadingDoc(false);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={isUploadingDoc}
+                  onClick={() => attachInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  title="Adjuntar otro PDF a este expediente"
+                >
+                  {isUploadingDoc ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Plus className="h-3 w-3" />
+                  )}
+                  Adjuntar PDF
+                </button>
+              </>
+            )}
+          </div>
+
+          {docError && (
+            <p className="rounded bg-rose-50 px-2 py-1 text-[10px] text-rose-700 border border-rose-200">
+              {docError}
+            </p>
+          )}
+
+          {activeDocuments.length === 0 ? (
+            <p className="text-[11px] text-slate-400 italic">
+              Sin documentos PDF adjuntos en este expediente.
+            </p>
+          ) : (
+            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+              {activeDocuments.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <a
+                      href={`/api/documents/${doc.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 font-medium text-slate-800 hover:text-rose-700"
+                      title={doc.aiSummary || doc.originalName}
+                    >
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                      <span className="truncate">{doc.originalName}</span>
+                    </a>
+                    <p className="mt-0.5 text-[10px] text-slate-400 truncate">
+                      {formatFileSize(doc.sizeBytes)}
+                      {doc.aiSummary ? ` · ${doc.aiSummary}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <a
+                      href={`/api/documents/${doc.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      title="Abrir PDF en nueva pestaña"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={`/api/documents/${doc.id}?download=1`}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      title="Descargar PDF"
+                    >
+                      <Download className="h-3 w-3" />
+                    </a>
+                    {onDeleteDocument && (
+                      <button
+                        type="button"
+                        disabled={deletingDocId === doc.id}
+                        onClick={async () => {
+                          const ok = window.confirm(
+                            `¿Desea quitar "${doc.originalName}" de este expediente?`
+                          );
+                          if (!ok) return;
+                          setDeletingDocId(doc.id);
+                          try {
+                            await onDeleteDocument({
+                              documentId: doc.id,
+                              grantId: currentGrantId,
+                              projectId: currentProjectId,
+                            });
+                          } finally {
+                            setDeletingDocId(null);
+                          }
+                        }}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                        title="Quitar PDF de este expediente"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Área de Edición en Tiempo Real */}
       <div className="flex-1 flex flex-col p-3 overflow-hidden">

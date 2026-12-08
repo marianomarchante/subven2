@@ -1,0 +1,108 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { analyzePdfWithGemini } from "@/lib/gemini-pdf";
+import {
+  isValidPdfBuffer,
+  MAX_PDF_SIZE_BYTES,
+  saveStagedPdf,
+} from "@/lib/uploads";
+import { PdfAnalysisResultDTO, PdfImportMode } from "@/types/domain";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const VALID_MODES: PdfImportMode[] = ["AUTO", "GRANT", "PROJECT", "BOTH"];
+
+export async function POST(request: NextRequest) {
+  try {
+    const formData = await request.formData();
+    const file = formData.get("file");
+    const rawMode = String(formData.get("mode") || "AUTO").toUpperCase() as PdfImportMode;
+    const mode: PdfImportMode = VALID_MODES.includes(rawMode) ? rawMode : "AUTO";
+
+    if (!(file instanceof File)) {
+      return NextResponse.json(
+        { error: "Debe adjuntar un archivo PDF válido." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size <= 0) {
+      return NextResponse.json(
+        { error: "El archivo PDF está vacío." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_PDF_SIZE_BYTES) {
+      return NextResponse.json(
+        { error: "El PDF supera el tamaño máximo permitido de 20 MB." },
+        { status: 400 }
+      );
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    if (!isValidPdfBuffer(buffer)) {
+      return NextResponse.json(
+        { error: "El archivo subido no tiene una cabecera PDF válida (%PDF-)." },
+        { status: 400 }
+      );
+    }
+
+    // Cargar subvenciones existentes para ofrecer contexto de vinculación a Gemini
+    const dbGrants = await prisma.grant.findMany({
+      orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }],
+      include: {
+        projectGrants: {
+          select: { allocatedAmount: true },
+        },
+      },
+    });
+
+    const existingGrants = dbGrants.map((g) => {
+      const totalAmount = Number(g.totalAmount);
+      const allocated = g.projectGrants.reduce(
+        (acc, pg) => acc + Number(pg.allocatedAmount),
+        0
+      );
+      return {
+        id: g.id,
+        title: g.title,
+        grantingBody: g.grantingBody,
+        totalAmount,
+        availableAmount: Math.max(0, Math.round((totalAmount - allocated) * 100) / 100),
+      };
+    });
+
+    // Ejecutar extracción estructurada con Google Gemini
+    const extraction = await analyzePdfWithGemini({
+      pdfBuffer: buffer,
+      originalName: file.name || "documento.pdf",
+      mode,
+      existingGrants,
+    });
+
+    // Guardar el PDF en zona temporal (staging) para no tener que resubirlo al confirmar
+    const staged = await saveStagedPdf(buffer, file.name || "documento.pdf");
+
+    const payload: PdfAnalysisResultDTO = {
+      stagingId: staged.stagingId,
+      originalName: staged.originalName,
+      sizeBytes: staged.sizeBytes,
+      model: extraction.model,
+      detectedType: extraction.detectedType,
+      documentSummary: extraction.documentSummary,
+      grants: extraction.grants,
+      projects: extraction.projects,
+    };
+
+    return NextResponse.json(payload, { status: 200 });
+  } catch (error) {
+    console.error("[api/pdf/analyze] Error:", error);
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Error inesperado al analizar el documento PDF con Gemini.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

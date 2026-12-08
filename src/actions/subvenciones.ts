@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { FALLBACK_INITIAL_DATA } from "@/lib/fallback-data";
+import { deleteDocumentFile } from "@/lib/uploads";
 import {
   ActionResponse,
   DashboardInitialData,
+  DocumentDTO,
   GrantDTO,
   GrantStatusType,
   NoteDTO,
@@ -17,6 +19,25 @@ import {
 
 function roundCurrency(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+async function cleanupOrphanedDocuments(): Promise<void> {
+  try {
+    const orphans = await prisma.document.findMany({
+      where: {
+        grants: { none: {} },
+        projects: { none: {} },
+      },
+    });
+    if (orphans.length === 0) return;
+
+    await prisma.document.deleteMany({
+      where: { id: { in: orphans.map((d) => d.id) } },
+    });
+    await Promise.all(orphans.map((d) => deleteDocumentFile(d.storedName)));
+  } catch (err) {
+    console.warn("Aviso al limpiar documentos huérfanos:", err);
+  }
 }
 
 export async function getDashboardData(): Promise<DashboardInitialData> {
@@ -36,6 +57,10 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
               },
             },
           },
+          documents: {
+            orderBy: { createdAt: "desc" },
+            include: { document: true },
+          },
         },
       }),
       prisma.project.findMany({
@@ -53,6 +78,10 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
               },
             },
           },
+          documents: {
+            orderBy: { createdAt: "desc" },
+            include: { document: true },
+          },
         },
       }),
       prisma.note.findMany({
@@ -68,6 +97,14 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         projectName: pg.project.name,
         adminFileNumber: pg.project.adminFileNumber,
         allocatedAmount: Number(pg.allocatedAmount),
+      }));
+      const documents: DocumentDTO[] = g.documents.map((gd) => ({
+        id: gd.document.id,
+        originalName: gd.document.originalName,
+        mimeType: gd.document.mimeType,
+        sizeBytes: gd.document.sizeBytes,
+        aiSummary: gd.document.aiSummary,
+        createdAt: gd.document.createdAt.toISOString(),
       }));
       const allocatedTotal = roundCurrency(
         allocations.reduce((acc, item) => acc + item.allocatedAmount, 0)
@@ -91,6 +128,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         createdAt: g.createdAt.toISOString(),
         updatedAt: g.updatedAt.toISOString(),
         allocations,
+        documents,
       };
     });
 
@@ -104,6 +142,14 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         grantingBody: pg.grant.grantingBody,
         grantStatus: pg.grant.status as GrantStatusType,
         allocatedAmount: Number(pg.allocatedAmount),
+      }));
+      const documents: DocumentDTO[] = p.documents.map((pd) => ({
+        id: pd.document.id,
+        originalName: pd.document.originalName,
+        mimeType: pd.document.mimeType,
+        sizeBytes: pd.document.sizeBytes,
+        aiSummary: pd.document.aiSummary,
+        createdAt: pd.document.createdAt.toISOString(),
       }));
       const grantsAllocatedTotal = roundCurrency(
         allocations.reduce((acc, item) => acc + item.allocatedAmount, 0)
@@ -126,6 +172,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
         allocations,
+        documents,
       };
     });
 
@@ -292,6 +339,7 @@ export async function deleteGrantAction(
     await prisma.grant.delete({
       where: { id: grantId },
     });
+    await cleanupOrphanedDocuments();
 
     revalidatePath("/");
     return { success: true };
@@ -523,6 +571,7 @@ export async function deleteProjectAction(projectId: string): Promise<ActionResp
     await prisma.project.delete({
       where: { id: projectId },
     });
+    await cleanupOrphanedDocuments();
 
     revalidatePath("/");
     return { success: true };

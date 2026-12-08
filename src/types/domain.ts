@@ -1,6 +1,15 @@
 export type GrantStatusType = "CONCEDIDA" | "EN_EJECUCION" | "JUSTIFICADA" | "CERRADA";
 export type ProjectStatusType = "PLANIFICADO" | "EN_CURSO" | "FINALIZADO";
 
+export interface DocumentDTO {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  aiSummary: string | null;
+  createdAt: string;
+}
+
 export interface GrantAllocationSummaryDTO {
   id: string;
   projectId: string;
@@ -24,6 +33,7 @@ export interface GrantDTO {
   createdAt: string;
   updatedAt: string;
   allocations: GrantAllocationSummaryDTO[];
+  documents: DocumentDTO[];
 }
 
 export interface ProjectGrantAllocationDTO {
@@ -50,6 +60,7 @@ export interface ProjectDTO {
   createdAt: string;
   updatedAt: string;
   allocations: ProjectGrantAllocationDTO[];
+  documents: DocumentDTO[];
 }
 
 export interface NoteDTO {
@@ -92,6 +103,45 @@ export interface UpsertProjectInput {
   budgetModFileNumber: string;
   status: ProjectStatusType;
   allocations: ProjectGrantAssignmentInput[];
+}
+
+export type PdfImportMode = "AUTO" | "GRANT" | "PROJECT" | "BOTH";
+
+export interface ExtractedGrantDraft {
+  include: boolean;
+  title: string;
+  grantingBody: string;
+  totalAmount: number;
+  resolutionDate: string;
+  justificationDeadline: string;
+  status: GrantStatusType;
+  notes: string;
+}
+
+export interface ExtractedProjectDraft {
+  include: boolean;
+  name: string;
+  description: string;
+  totalBudget: number;
+  ownFundsAmount: number;
+  adminFileNumber: string;
+  budgetModFileNumber: string;
+  status: ProjectStatusType;
+  linkedNewGrantIndex: number | null;
+  linkedExistingGrantId: string | null;
+  allocatedAmount: number;
+  notes: string;
+}
+
+export interface PdfAnalysisResultDTO {
+  stagingId: string;
+  originalName: string;
+  sizeBytes: number;
+  model: string;
+  detectedType: "GRANT" | "PROJECT" | "BOTH";
+  documentSummary: string;
+  grants: ExtractedGrantDraft[];
+  projects: ExtractedProjectDraft[];
 }
 
 export interface ActionResponse<T = undefined> {

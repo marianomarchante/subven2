@@ -5,11 +5,13 @@ import {
   Check,
   Command,
   FileSearch,
+  FileUp,
   Landmark,
   Palette,
   Plus,
   Search,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,7 @@ interface HeaderGlobalProps {
   onProjectSearchChange: (value: string) => void;
   onOpenNewGrant: () => void;
   onOpenNewProject: () => void;
+  onOpenPdfImport: () => void;
   onOpenCommandModal: () => void;
   totalGrantsAmount: number;
   totalAllocatedAmount: number;
@@ -41,6 +44,7 @@ export function HeaderGlobal({
   onProjectSearchChange,
   onOpenNewGrant,
   onOpenNewProject,
+  onOpenPdfImport,
   onOpenCommandModal,
   activeTheme,
   onThemeChange,
@@ -240,6 +244,18 @@ export function HeaderGlobal({
             )}
           </div>
 
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenPdfImport}
+            className="border-indigo-200 bg-indigo-50/90 text-indigo-800 hover:bg-indigo-100/90 hover:text-indigo-950"
+            title="Subir un PDF para extraer subvenciones o proyectos con Google Gemini y adjuntarlo al expediente"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            <Sparkles className="h-3 w-3 text-indigo-600" />
+            <span className="hidden xl:inline">Importar PDF (IA)</span>
+            <span className="xl:hidden">PDF IA</span>
+          </Button>
           <Button variant="outline" size="sm" onClick={onOpenNewGrant}>
             <Plus className="h-3.5 w-3.5" />
             Nueva Subvención
