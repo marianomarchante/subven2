@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
   FileText,
   FileUp,
@@ -92,6 +93,8 @@ function getNextYearIso(): string {
   return d.toISOString().slice(0, 10);
 }
 
+const TARGET_ENTITY_STORAGE_KEY = "sigesub-pdf-target-entity";
+
 export function PdfImportModal({
   open,
   onClose,
@@ -104,7 +107,30 @@ export function PdfImportModal({
   const [step, setStep] = React.useState<"UPLOAD" | "REVIEW">("UPLOAD");
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [mode, setMode] = React.useState<PdfImportMode>("AUTO");
+  const [targetEntity, setTargetEntity] = React.useState("");
   const [isDraggingOver, setIsDraggingOver] = React.useState(false);
+
+  React.useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(TARGET_ENTITY_STORAGE_KEY);
+      if (saved) setTargetEntity(saved);
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, []);
+
+  const handleTargetEntityChange = (val: string) => {
+    setTargetEntity(val);
+    try {
+      if (val.trim()) {
+        window.localStorage.setItem(TARGET_ENTITY_STORAGE_KEY, val);
+      } else {
+        window.localStorage.removeItem(TARGET_ENTITY_STORAGE_KEY);
+      }
+    } catch {
+      // Ignorar
+    }
+  };
 
   const [isAnalyzing, setIsAnalyzing] = React.useState(false);
   const [isCommitting, setIsCommitting] = React.useState(false);
@@ -170,6 +196,9 @@ export function PdfImportModal({
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("mode", mode);
+      if (targetEntity.trim()) {
+        formData.append("targetEntity", targetEntity.trim());
+      }
 
       const res = await fetch("/api/pdf/analyze", {
         method: "POST",
@@ -188,6 +217,7 @@ export function PdfImportModal({
         sizeBytes: result.sizeBytes,
         model: result.model,
         detectedType: result.detectedType,
+        targetEntityDetected: result.targetEntityDetected,
         documentSummary: result.documentSummary,
       });
       setDocumentSummary(result.documentSummary);
@@ -387,6 +417,33 @@ export function PdfImportModal({
             </div>
           </div>
 
+          {/* Filtro de entidad / ayuntamiento destinatario */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="pdf-target-entity"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+              >
+                <Building2 className="h-3.5 w-3.5 text-slate-500" />
+                Entidad / Ayuntamiento beneficiario (opcional)
+              </label>
+              <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                Detección automática del destinatario activa
+              </span>
+            </div>
+            <Input
+              id="pdf-target-entity"
+              value={targetEntity}
+              onChange={(e) => handleTargetEntityChange(e.target.value)}
+              disabled={isAnalyzing}
+              placeholder="Dejar vacío para detectar del destinatario del PDF (ej. Ayuntamiento de Villarta de San Juan, P1309700A)"
+              className="bg-white text-xs"
+            />
+            <p className="text-[10px] text-slate-500 leading-snug">
+              En resoluciones colectivas o boletines (Diputación, BOP, BOE) con múltiples municipios, la IA filtrará exclusivamente los registros e importes de esta entidad. Si la indicas aquí, se recordará para futuras importaciones (útil para publicaciones del BOP/BOE sin destinatario en cabecera).
+            </p>
+          </div>
+
           {/* Zona Drag & Drop del PDF */}
           <div
             onDragOver={(e) => {
@@ -502,7 +559,13 @@ export function PdfImportModal({
                     ({formatBytes(analysisMeta.sizeBytes)})
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {analysisMeta.targetEntityDetected && (
+                    <Badge variant="success" className="text-[10px]">
+                      <Building2 className="h-2.5 w-2.5 mr-1" />
+                      {analysisMeta.targetEntityDetected}
+                    </Badge>
+                  )}
                   <Badge variant="info" className="text-[10px]">
                     <Sparkles className="h-2.5 w-2.5 mr-1" />
                     {analysisMeta.model}

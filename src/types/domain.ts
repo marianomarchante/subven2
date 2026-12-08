@@ -139,6 +139,7 @@ export interface PdfAnalysisResultDTO {
   sizeBytes: number;
   model: string;
   detectedType: "GRANT" | "PROJECT" | "BOTH";
+  targetEntityDetected: string | null;
   documentSummary: string;
   grants: ExtractedGrantDraft[];
   projects: ExtractedProjectDraft[];

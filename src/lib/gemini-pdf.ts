@@ -18,6 +18,7 @@ export interface ExistingGrantContext {
 export interface GeminiPdfExtractionOutput {
   model: string;
   detectedType: "GRANT" | "PROJECT" | "BOTH";
+  targetEntityDetected: string | null;
   documentSummary: string;
   grants: ExtractedGrantDraft[];
   projects: ExtractedProjectDraft[];
@@ -45,10 +46,15 @@ const RESPONSE_SCHEMA = {
       description:
         "GRANT si el documento describe subvenciones/ayudas, PROJECT si describe proyectos/expedientes de gasto, BOTH si incluye ambos.",
     },
+    targetEntityDetected: {
+      type: Type.STRING,
+      description:
+        "Nombre completo (y CIF si consta) de la entidad o ayuntamiento destinatario/beneficiario sobre el que se ha filtrado la extracción (ej. 'AYUNTAMIENTO DE VILLARTA DE SAN JUAN (P1309700A)'). Cadena vacía si el documento no identifica destinatario concreto.",
+    },
     documentSummary: {
       type: Type.STRING,
       description:
-        "Resumen ejecutivo breve (2-3 líneas en español) identificando el tipo de documento, órgano emisor, objeto e importes principales.",
+        "Resumen ejecutivo breve (2-3 líneas en español) centrado EXCLUSIVAMENTE en la entidad destinataria/beneficiaria, indicando órgano emisor, convocatoria, finalidad e importe concreto asignado a esa entidad.",
     },
     grants: {
       type: Type.ARRAY,
@@ -180,7 +186,13 @@ const RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ["detectedType", "documentSummary", "grants", "projects"],
+  required: [
+    "detectedType",
+    "targetEntityDetected",
+    "documentSummary",
+    "grants",
+    "projects",
+  ],
 };
 
 function sanitizeDate(raw: unknown, fallbackDate: string): string {
@@ -211,6 +223,7 @@ export async function analyzePdfWithGemini(params: {
   pdfBuffer: Buffer;
   originalName: string;
   mode: PdfImportMode;
+  targetEntity?: string;
   existingGrants: ExistingGrantContext[];
 }): Promise<GeminiPdfExtractionOutput> {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
@@ -224,14 +237,28 @@ export async function analyzePdfWithGemini(params: {
   const ai = new GoogleGenAI({ apiKey });
 
   const todayIso = new Date().toISOString().slice(0, 10);
+  const explicitEntity = (params.targetEntity || "").trim();
+
+  const entityInstruction = explicitEntity
+    ? `ENTIDAD BENEFICIARIA OBJETIVO (OBLIGATORIO): "${explicitEntity}".
+   Debes extraer ÚNICA Y EXCLUSIVAMENTE la subvención, importe y proyectos pertenecientes a "${explicitEntity}" (buscando su nombre y/o CIF en todas las páginas y tablas del PDF).
+   IGNORA POR COMPLETO a todos los demás ayuntamientos, EATIMs o beneficiarios que aparezcan en tablas colectivas y NUNCA uses el importe "TOTAL" global de la resolución provincial/autonómica/estatal.`
+    : `DETECCIÓN OBLIGATORIA DE ENTIDAD DESTINATARIA (CRÍTICO PARA NOTIFICACIONES COLECTIVAS):
+   Primero inspecciona la cabecera de la página 1 del PDF para identificar a quién va dirigida la notificación o resolución (campos como "Nombre:", "Destinatario:", "Entidad:", "Ayuntamiento de...", "Número de documento:" / "CIF:").
+   - Si el documento está dirigido a un Ayuntamiento o entidad concreta (por ejemplo, "AYUNTAMIENTO DE VILLARTA DE SAN JUAN", CIF "P1309700A") y además contiene una tabla o listado colectivo con múltiples ayuntamientos/EATIMs/beneficiarios:
+     * Busca en TODAS las páginas la fila o apartado exacto de ESA entidad destinataria (verificando nombre y CIF).
+     * Extrae ÚNICA Y EXCLUSIVAMENTE la subvención, el importe y las actuaciones/proyectos correspondientes a ESA entidad destinataria.
+     * IGNORA Y DESCARTA por completo las filas del resto de municipios/entidades de la tabla.
+     * NUNCA pongas el importe "TOTAL" global de todos los municipios como importe concedido; usa únicamente el importe de la fila de la entidad destinataria.
+   - Indica siempre la entidad identificada en el campo targetEntityDetected.`;
 
   const modeInstruction: Record<PdfImportMode, string> = {
-    AUTO: "Analiza el documento y extrae automáticamente subvenciones, proyectos o ambos según lo que realmente contenga el PDF.",
+    AUTO: "Analiza el documento y extrae automáticamente subvenciones, proyectos o ambos correspondientes a la entidad destinataria según lo que contenga el PDF.",
     GRANT:
-      "El usuario desea generar ÚNICAMENTE registros de SUBVENCIONES a partir de este PDF. Extrae todas las subvenciones detectadas en grants[] y deja projects[] vacío.",
+      "El usuario desea generar ÚNICAMENTE registros de SUBVENCIONES de la entidad destinataria a partir de este PDF. Extrae sus subvenciones en grants[] y deja projects[] vacío.",
     PROJECT:
-      "El usuario desea generar ÚNICAMENTE registros de PROYECTOS/EXPEDIENTES a partir de este PDF. Extrae los proyectos en projects[], deja grants[] vacío y vincula cada proyecto con alguna subvención existente del catálogo solo si hay correspondencia clara.",
-    BOTH: "El usuario desea extraer TANTO SUBVENCIONES como PROYECTOS del documento, vinculando los proyectos con las subvenciones mediante linkedNewGrantIndex y allocatedAmount para que el presupuesto cuadre.",
+      "El usuario desea generar ÚNICAMENTE registros de PROYECTOS/EXPEDIENTES de la entidad destinataria a partir de este PDF. Extrae sus proyectos en projects[], deja grants[] vacío y vincula cada proyecto con alguna subvención existente del catálogo solo si hay correspondencia clara.",
+    BOTH: "El usuario desea extraer TANTO SUBVENCIONES como PROYECTOS de la entidad destinataria, vinculando los proyectos con las subvenciones mediante linkedNewGrantIndex y allocatedAmount para que el presupuesto cuadre.",
   };
 
   const catalogText =
@@ -251,14 +278,17 @@ Analiza minuciosamente el documento PDF adjunto ("${params.originalName}") y ext
 Fecha de referencia de hoy: ${todayIso}
 Instrucción de modo: ${modeInstruction[params.mode]}
 
+${entityInstruction}
+
 Reglas estrictas de extracción:
-1. Lee todas las páginas, tablas, encabezados, resoluciones, anexos y firmas del PDF.
-2. Todos los importes deben ser números en euros (sin símbolo €, sin puntos de miles; usa punto decimal si hay céntimos).
-3. Si un proyecto está financiado con una subvención extraída del mismo PDF, indica su índice en linkedNewGrantIndex (0, 1, 2...) y el importe asignado en allocatedAmount, de forma que allocatedAmount + ownFundsAmount ≈ totalBudget siempre que los datos del documento lo permitan.
-4. Si no figura el número de expediente administrativo o de modificación presupuestaria, escribe "PENDIENTE" (nunca inventes números de expediente).
-5. Fechas siempre en formato YYYY-MM-DD. Si falta la fecha límite de justificación, calcula un plazo coherente según el texto o suma 1 año a la fecha de resolución.
-6. En el campo notes incluye referencias útiles encontradas en el PDF (código BDNS, BOE/BOP, órgano firmante, condiciones de justificación, partida presupuestaria, plazos clave).
-7. Nunca inventes importes inexistentes: si un importe no consta en el documento, usa 0 para que el usuario lo complete en la pantalla de revisión.
+1. Lee todas las páginas hasta la última (las tablas alfabéticas de municipios suelen terminar en las últimas páginas; no te detengas en la página 1).
+2. Todos los importes deben ser números en euros (sin símbolo €, sin puntos de miles; usa punto decimal si hay céntimos). Ejemplo: "63.000,00" -> 63000.
+3. Si la fila o resolución de la entidad destinataria describe varias actuaciones dentro de un único importe global sin desglosar cuánto cuesta cada una (por ejemplo: "RENOVACIÓN DE INSTALACIONES EN PISCINA MUNICIPAL. MEJORA RED DE SANEAMIENTO DE AGUA" por 63.000,00 €), NO dupliques los 63.000 € en dos proyectos ni inventes un reparto: crea UN único proyecto que recoja esas actuaciones con el presupuesto exacto de esa fila (63000) vinculado a la subvención (allocatedAmount: 63000, ownFundsAmount: 0). Solo crea múltiples proyectos separados si el PDF indica el importe concreto de cada proyecto por separado.
+4. Si un proyecto está financiado con una subvención extraída del mismo PDF, indica su índice en linkedNewGrantIndex (0, 1, 2...) y el importe asignado en allocatedAmount, de forma que allocatedAmount + ownFundsAmount ≈ totalBudget siempre que los datos del documento lo permitan.
+5. Si no figura el número de expediente administrativo municipal o de modificación presupuestaria, escribe "PENDIENTE" (nunca inventes números de expediente). Incluye el número de expediente del organismo otorgante (ej. DPCR2026/67480, DPCR2026/77732, código CVE) en el campo notes.
+6. Fechas siempre en formato YYYY-MM-DD. Si falta la fecha límite de justificación, calcula un plazo coherente según el texto o suma 1 año a la fecha de resolución.
+7. En el campo notes incluye referencias útiles encontradas en el PDF (número de expediente otorgante, fecha de acuerdo de Junta de Gobierno/resolución, código BDNS/CVE, BOE/BOP, órgano firmante, condiciones de justificación, plazos de recurso o ejecución).
+8. Nunca inventes importes inexistentes: si un importe no consta en el documento, usa 0 para que el usuario lo complete en la pantalla de revisión.
 
 Catálogo de subvenciones ya existentes en SIGESUB (úsalas en linkedExistingGrantId solo si el PDF se refiere inequívocamente a alguna de ellas):
 ${catalogText}`;
@@ -293,6 +323,7 @@ ${catalogText}`;
 
   let parsed: {
     detectedType?: string;
+    targetEntityDetected?: string;
     documentSummary?: string;
     grants?: Array<Record<string, unknown>>;
     projects?: Array<Record<string, unknown>>;
@@ -391,9 +422,13 @@ ${catalogText}`;
         : "GRANT";
   }
 
+  const targetEntityDetected =
+    String(parsed.targetEntityDetected || "").trim() || explicitEntity || null;
+
   return {
     model,
     detectedType,
+    targetEntityDetected,
     documentSummary:
       String(parsed.documentSummary || "").trim() ||
       `Documento PDF analizado (${params.originalName}).`,

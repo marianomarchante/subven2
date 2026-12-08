@@ -19,6 +19,9 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file");
     const rawMode = String(formData.get("mode") || "AUTO").toUpperCase() as PdfImportMode;
     const mode: PdfImportMode = VALID_MODES.includes(rawMode) ? rawMode : "AUTO";
+    const rawTargetEntity = String(formData.get("targetEntity") || "").trim();
+    const targetEntity =
+      rawTargetEntity || (process.env.DEFAULT_BENEFICIARY_ENTITY || "").trim();
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -79,6 +82,7 @@ export async function POST(request: NextRequest) {
       pdfBuffer: buffer,
       originalName: file.name || "documento.pdf",
       mode,
+      targetEntity: targetEntity || undefined,
       existingGrants,
     });
 
@@ -91,6 +95,7 @@ export async function POST(request: NextRequest) {
       sizeBytes: staged.sizeBytes,
       model: extraction.model,
       detectedType: extraction.detectedType,
+      targetEntityDetected: extraction.targetEntityDetected,
       documentSummary: extraction.documentSummary,
       grants: extraction.grants,
       projects: extraction.projects,
