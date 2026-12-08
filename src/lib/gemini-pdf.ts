@@ -352,9 +352,9 @@ function buildModelChain(): string[] {
     .filter(Boolean);
 
   const defaultFallbacks = [
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash",
   ];
 
   const ordered = [primary, ...envFallbacks, ...defaultFallbacks].filter(Boolean);
@@ -463,7 +463,7 @@ ${projectsCatalogText}`;
   let lastError: unknown = null;
 
   for (const candidateModel of modelChain) {
-    const maxAttempts = candidateModel === modelChain[0] ? 3 : 2;
+    const maxAttempts = 2;
     let succeeded = false;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
