@@ -111,6 +111,12 @@ export async function POST(request: NextRequest) {
       adminFileNumber: p.adminFileNumber,
       budgetModFileNumber: p.budgetModFileNumber,
       status: p.status as ProjectStatusType,
+      contractAwarded: p.contractAwarded,
+      contractorName: p.contractorName,
+      contractorCif: p.contractorCif,
+      awardAmount: p.awardAmount !== null ? Number(p.awardAmount) : null,
+      awardDate: p.awardDate ? p.awardDate.toISOString() : null,
+      awardResolutionNumber: p.awardResolutionNumber,
       linkedGrantIds: p.projectGrants.map((pg) => pg.grantId),
       documentNames: p.documents.map((pd) => pd.document.originalName),
     }));

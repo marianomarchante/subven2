@@ -169,6 +169,12 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         adminFileNumber: p.adminFileNumber,
         budgetModFileNumber: p.budgetModFileNumber,
         status: p.status as ProjectStatusType,
+        contractAwarded: p.contractAwarded,
+        contractorName: p.contractorName,
+        contractorCif: p.contractorCif,
+        awardAmount: p.awardAmount !== null ? Number(p.awardAmount) : null,
+        awardDate: p.awardDate ? p.awardDate.toISOString() : null,
+        awardResolutionNumber: p.awardResolutionNumber,
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
         allocations,
@@ -507,6 +513,28 @@ export async function upsertProjectAction(
       }
     }
 
+    const contractAwarded = Boolean(input.contractAwarded);
+    const contractorName = contractAwarded
+      ? input.contractorName?.trim() || null
+      : null;
+    const contractorCif = contractAwarded
+      ? input.contractorCif?.trim() || null
+      : null;
+    const awardAmount =
+      contractAwarded && input.awardAmount !== null && input.awardAmount !== undefined && Number(input.awardAmount) > 0
+        ? roundCurrency(Number(input.awardAmount))
+        : null;
+    const awardDate =
+      contractAwarded && input.awardDate
+        ? (() => {
+            const d = new Date(input.awardDate);
+            return Number.isNaN(d.getTime()) ? null : d;
+          })()
+        : null;
+    const awardResolutionNumber = contractAwarded
+      ? input.awardResolutionNumber?.trim() || null
+      : null;
+
     const savedProject = await prisma.$transaction(async (tx) => {
       if (input.id) {
         await tx.projectGrant.deleteMany({
@@ -523,6 +551,12 @@ export async function upsertProjectAction(
             adminFileNumber,
             budgetModFileNumber,
             status: input.status,
+            contractAwarded,
+            contractorName,
+            contractorCif,
+            awardAmount,
+            awardDate,
+            awardResolutionNumber,
             projectGrants: {
               create: allocations.map((a) => ({
                 grantId: a.grantId,
@@ -541,6 +575,12 @@ export async function upsertProjectAction(
             adminFileNumber,
             budgetModFileNumber,
             status: input.status,
+            contractAwarded,
+            contractorName,
+            contractorCif,
+            awardAmount,
+            awardDate,
+            awardResolutionNumber,
             projectGrants: {
               create: allocations.map((a) => ({
                 grantId: a.grantId,

@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertCircle,
+  Award,
   CheckCircle2,
   Coins,
   FileSpreadsheet,
@@ -55,6 +56,12 @@ export function ProjectModal({
   const [adminFileNumber, setAdminFileNumber] = React.useState("");
   const [budgetModFileNumber, setBudgetModFileNumber] = React.useState("");
   const [status, setStatus] = React.useState<ProjectStatusType>("PLANIFICADO");
+  const [contractAwarded, setContractAwarded] = React.useState(false);
+  const [contractorName, setContractorName] = React.useState("");
+  const [contractorCif, setContractorCif] = React.useState("");
+  const [awardAmount, setAwardAmount] = React.useState("");
+  const [awardDate, setAwardDate] = React.useState("");
+  const [awardResolutionNumber, setAwardResolutionNumber] = React.useState("");
   const [allocations, setAllocations] = React.useState<
     { grantId: string; allocatedAmount: string }[]
   >([]);
@@ -73,6 +80,18 @@ export function ProjectModal({
       setAdminFileNumber(initialProject.adminFileNumber);
       setBudgetModFileNumber(initialProject.budgetModFileNumber);
       setStatus(initialProject.status);
+      setContractAwarded(Boolean(initialProject.contractAwarded));
+      setContractorName(initialProject.contractorName ?? "");
+      setContractorCif(initialProject.contractorCif ?? "");
+      setAwardAmount(
+        initialProject.awardAmount !== null && initialProject.awardAmount !== undefined
+          ? String(initialProject.awardAmount)
+          : ""
+      );
+      setAwardDate(
+        initialProject.awardDate ? initialProject.awardDate.slice(0, 10) : ""
+      );
+      setAwardResolutionNumber(initialProject.awardResolutionNumber ?? "");
       setAllocations(
         initialProject.allocations.map((a) => ({
           grantId: a.grantId,
@@ -87,6 +106,12 @@ export function ProjectModal({
       setAdminFileNumber("");
       setBudgetModFileNumber("");
       setStatus("PLANIFICADO");
+      setContractAwarded(false);
+      setContractorName("");
+      setContractorCif("");
+      setAwardAmount("");
+      setAwardDate("");
+      setAwardResolutionNumber("");
       if (preselectedGrantId) {
         setAllocations([{ grantId: preselectedGrantId, allocatedAmount: "" }]);
       } else {
@@ -233,6 +258,17 @@ export function ProjectModal({
         adminFileNumber: adminFileNumber.trim(),
         budgetModFileNumber: budgetModFileNumber.trim(),
         status,
+        contractAwarded,
+        contractorName: contractAwarded ? contractorName.trim() || null : null,
+        contractorCif: contractAwarded ? contractorCif.trim() || null : null,
+        awardAmount:
+          contractAwarded && Number(awardAmount) > 0
+            ? Math.round(Number(awardAmount) * 100) / 100
+            : null,
+        awardDate: contractAwarded && awardDate ? awardDate : null,
+        awardResolutionNumber: contractAwarded
+          ? awardResolutionNumber.trim() || null
+          : null,
         allocations: parsedAllocations,
       });
 
@@ -573,6 +609,87 @@ export function ProjectModal({
               </strong>
             </div>
           </div>
+        </div>
+
+        {/* Seguimiento de Adjudicación de Contrato */}
+        <div className="rounded-lg border border-teal-200/90 bg-teal-50/40 p-3 space-y-2.5">
+          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-teal-950">
+            <input
+              type="checkbox"
+              checked={contractAwarded}
+              onChange={(e) => {
+                setContractAwarded(e.target.checked);
+                if (e.target.checked && !awardAmount && parsedTotalBudget > 0) {
+                  setAwardAmount(String(parsedTotalBudget));
+                }
+              }}
+              className="h-4 w-4 rounded border-teal-400 accent-teal-600"
+            />
+            <Award className="h-3.5 w-3.5 text-teal-700" />
+            <span>Contrato adjudicado</span>
+          </label>
+
+          {contractAwarded && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-teal-900">
+                  Empresa / Contratista adjudicatario
+                </label>
+                <Input
+                  value={contractorName}
+                  onChange={(e) => setContractorName(e.target.value)}
+                  placeholder="Ej. ELECTRO SALVALUZ, S.L."
+                  className="h-8 bg-white text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-teal-900">
+                  CIF / NIF adjudicatario
+                </label>
+                <Input
+                  value={contractorCif}
+                  onChange={(e) => setContractorCif(e.target.value)}
+                  placeholder="Ej. B13254396"
+                  className="h-8 bg-white font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-teal-900">
+                  Importe adjudicación (€ IVA incl.)
+                </label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={awardAmount}
+                  onChange={(e) => setAwardAmount(e.target.value)}
+                  className="h-8 bg-white font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-teal-900">
+                  Fecha de adjudicación
+                </label>
+                <Input
+                  type="date"
+                  value={awardDate}
+                  onChange={(e) => setAwardDate(e.target.value)}
+                  className="h-8 bg-white text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-teal-900">
+                  Resolución / Decreto de adjudicación
+                </label>
+                <Input
+                  value={awardResolutionNumber}
+                  onChange={(e) => setAwardResolutionNumber(e.target.value)}
+                  placeholder="Ej. Decreto 2026-0946"
+                  className="h-8 bg-white text-xs"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">

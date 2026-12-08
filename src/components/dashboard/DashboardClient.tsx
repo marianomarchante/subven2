@@ -403,6 +403,17 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       adminFileNumber: input.adminFileNumber,
       budgetModFileNumber: input.budgetModFileNumber,
       status: input.status,
+      contractAwarded: Boolean(input.contractAwarded),
+      contractorName: input.contractAwarded ? input.contractorName ?? null : null,
+      contractorCif: input.contractAwarded ? input.contractorCif ?? null : null,
+      awardAmount: input.contractAwarded ? input.awardAmount ?? null : null,
+      awardDate:
+        input.contractAwarded && input.awardDate
+          ? new Date(input.awardDate).toISOString()
+          : null,
+      awardResolutionNumber: input.contractAwarded
+        ? input.awardResolutionNumber ?? null
+        : null,
       createdAt: existingProject?.createdAt ?? nowIso,
       updatedAt: nowIso,
       allocations: mappedAllocations,
@@ -745,6 +756,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         {/* Columna Derecha: Panel de Notas Contextual (25% ancho) */}
         <NotesColumn
           notes={notes}
+          projects={projects}
           activeContext={activeNoteContext}
           onSwitchToGeneral={() => {
             setNoteContextMode("GENERAL");

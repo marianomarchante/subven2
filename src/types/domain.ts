@@ -57,6 +57,12 @@ export interface ProjectDTO {
   adminFileNumber: string;
   budgetModFileNumber: string;
   status: ProjectStatusType;
+  contractAwarded: boolean;
+  contractorName: string | null;
+  contractorCif: string | null;
+  awardAmount: number | null;
+  awardDate: string | null;
+  awardResolutionNumber: string | null;
   createdAt: string;
   updatedAt: string;
   allocations: ProjectGrantAllocationDTO[];
@@ -102,6 +108,12 @@ export interface UpsertProjectInput {
   adminFileNumber: string;
   budgetModFileNumber: string;
   status: ProjectStatusType;
+  contractAwarded?: boolean;
+  contractorName?: string | null;
+  contractorCif?: string | null;
+  awardAmount?: number | null;
+  awardDate?: string | null;
+  awardResolutionNumber?: string | null;
   allocations: ProjectGrantAssignmentInput[];
 }
 
@@ -141,6 +153,12 @@ export interface ExtractedProjectDraft {
   linkedNewGrantIndex: number | null;
   linkedExistingGrantId: string | null;
   allocatedAmount: number;
+  contractAwarded: boolean;
+  contractorName: string;
+  contractorCif: string;
+  awardAmount: number | null;
+  awardDate: string;
+  awardResolutionNumber: string;
   notes: string;
 }
 

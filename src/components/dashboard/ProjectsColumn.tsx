@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Award,
   CheckCircle2,
   Coins,
   Download,
@@ -197,6 +198,24 @@ export function ProjectsColumn({
                       >
                         <AlertTriangle className="h-3 w-3 text-amber-600" />
                         Revisar Financiación ({formatCurrency(project.coveredBudgetTotal)})
+                      </span>
+                    )}
+                    {project.contractAwarded && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-50/95 px-2 py-0.5 text-[11px] font-semibold text-teal-900 border border-teal-300/90"
+                        title={`Contrato adjudicado${
+                          project.contractorName ? ` a ${project.contractorName}` : ""
+                        }${project.contractorCif ? ` (${project.contractorCif})` : ""}${
+                          project.awardResolutionNumber
+                            ? ` · ${project.awardResolutionNumber}`
+                            : ""
+                        }`}
+                      >
+                        <Award className="h-3 w-3 text-teal-700 shrink-0" />
+                        <span className="max-w-[180px] truncate">
+                          Adjudicado
+                          {project.contractorName ? ` · ${project.contractorName}` : ""}
+                        </span>
                       </span>
                     )}
                   </div>

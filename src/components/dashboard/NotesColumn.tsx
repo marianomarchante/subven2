@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  Award,
   Check,
   Clock,
   Download,
@@ -20,9 +21,11 @@ import {
 import { DocumentDTO, GrantDTO, NoteDTO, ProjectDTO } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface NotesColumnProps {
   notes: NoteDTO[];
+  projects?: ProjectDTO[];
   activeContext: {
     type: "GENERAL" | "GRANT" | "PROJECT";
     grant?: GrantDTO | null;
@@ -54,6 +57,7 @@ function formatFileSize(bytes: number): string {
 
 export function NotesColumn({
   notes,
+  projects = [],
   activeContext,
   onSwitchToGeneral,
   onSaveNote,
@@ -71,6 +75,15 @@ export function NotesColumn({
       : activeContext.type === "PROJECT" && activeContext.project
       ? activeContext.project.documents ?? []
       : [];
+
+  const awardedGrantProjects = React.useMemo(() => {
+    if (activeContext.type !== "GRANT" || !activeContext.grant) return [];
+    const grantId = activeContext.grant.id;
+    return projects.filter(
+      (p) =>
+        p.contractAwarded && p.allocations.some((a) => a.grantId === grantId)
+    );
+  }, [activeContext, projects]);
   const currentGrantId =
     activeContext.type === "GRANT" && activeContext.grant
       ? activeContext.grant.id
@@ -261,6 +274,80 @@ export function NotesColumn({
           )}
         </div>
       </div>
+
+      {/* Seguimiento de Adjudicación de Contrato */}
+      {activeContext.type === "PROJECT" &&
+        activeContext.project?.contractAwarded && (
+          <div className="shrink-0 border-b border-emerald-200/90 bg-emerald-50/90 px-3 py-2.5 text-[11px] text-emerald-950">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-emerald-800">
+                <Award className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                Contrato Adjudicado
+              </span>
+              {activeContext.project.awardResolutionNumber && (
+                <span className="rounded bg-white/90 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-900">
+                  {activeContext.project.awardResolutionNumber}
+                </span>
+              )}
+            </div>
+            {activeContext.project.contractorName && (
+              <p className="mt-1 font-semibold text-emerald-950 leading-snug">
+                {activeContext.project.contractorName}
+                {activeContext.project.contractorCif && (
+                  <span className="ml-1.5 font-mono text-[10px] font-normal text-emerald-800">
+                    ({activeContext.project.contractorCif})
+                  </span>
+                )}
+              </p>
+            )}
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-emerald-800">
+              {activeContext.project.awardAmount !== null && (
+                <span>
+                  Importe:{" "}
+                  <strong className="font-mono text-emerald-950">
+                    {formatCurrency(activeContext.project.awardAmount)}
+                  </strong>
+                </span>
+              )}
+              {activeContext.project.awardDate && (
+                <span>
+                  Fecha:{" "}
+                  <strong className="text-emerald-950">
+                    {formatDate(activeContext.project.awardDate)}
+                  </strong>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+      {activeContext.type === "GRANT" && awardedGrantProjects.length > 0 && (
+        <div className="shrink-0 border-b border-emerald-200/90 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-950 space-y-1">
+          <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px] text-emerald-800">
+            <Award className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            Contratos Adjudicados ({awardedGrantProjects.length})
+          </div>
+          <div className="space-y-1">
+            {awardedGrantProjects.map((ap) => (
+              <div
+                key={ap.id}
+                className="rounded border border-emerald-200/80 bg-white/85 px-2 py-1 text-[10px] leading-snug"
+              >
+                <p className="font-semibold text-slate-800 truncate">{ap.name}</p>
+                <p className="text-emerald-800 truncate">
+                  {ap.contractorName || "Contratista adjudicatario"}
+                  {ap.awardAmount !== null
+                    ? ` · ${formatCurrency(ap.awardAmount)}`
+                    : ""}
+                  {ap.awardResolutionNumber
+                    ? ` · ${ap.awardResolutionNumber}`
+                    : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Documentación PDF Adjunta al Expediente/Subvención */}
       {activeContext.type !== "GENERAL" && (

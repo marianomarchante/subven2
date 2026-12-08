@@ -363,6 +363,57 @@ export async function POST(request: NextRequest) {
         const totalBudget = roundCurrency(p.totalBudget);
         const ownFundsAmount = roundCurrency(p.ownFundsAmount);
 
+        const contractAwarded = Boolean(p.contractAwarded);
+        const contractorName = contractAwarded
+          ? String(p.contractorName || "").trim() || null
+          : null;
+        const contractorCif = contractAwarded
+          ? String(p.contractorCif || "").trim() || null
+          : null;
+        const awardAmount =
+          contractAwarded && p.awardAmount !== null && p.awardAmount !== undefined && Number(p.awardAmount) > 0
+            ? roundCurrency(p.awardAmount)
+            : contractAwarded && totalBudget > 0
+            ? totalBudget
+            : null;
+        const awardDate =
+          contractAwarded && p.awardDate
+            ? (() => {
+                const d = new Date(p.awardDate);
+                return Number.isNaN(d.getTime()) ? null : d;
+              })()
+            : null;
+        const awardResolutionNumber = contractAwarded
+          ? String(p.awardResolutionNumber || "").trim() || null
+          : null;
+
+        const buildAwardNoteText = (rawNotes: string): string => {
+          const clean = rawNotes.trim();
+          if (!contractAwarded) return clean;
+          const parts: string[] = [];
+          if (contractorName) {
+            parts.push(
+              `Adjudicatario: ${contractorName}${contractorCif ? ` (${contractorCif})` : ""}`
+            );
+          }
+          if (awardAmount !== null) {
+            parts.push(
+              `Importe: ${awardAmount.toLocaleString("es-ES", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })} €`
+            );
+          }
+          if (awardResolutionNumber) parts.push(`Resolución: ${awardResolutionNumber}`);
+          if (awardDate) {
+            parts.push(`Fecha: ${awardDate.toLocaleDateString("es-ES")}`);
+          }
+          const header = `✅ CONTRATO ADJUDICADO${parts.length > 0 ? ` — ${parts.join(" · ")}` : ""}`;
+          if (!clean) return header;
+          if (clean.includes("CONTRATO ADJUDICADO")) return clean;
+          return `${header}\n${clean}`;
+        };
+
         // Resolver subvención vinculada
         let targetGrantId: string | null = null;
         if (
@@ -391,6 +442,12 @@ export async function POST(request: NextRequest) {
               adminFileNumber,
               budgetModFileNumber,
               status,
+              contractAwarded,
+              contractorName,
+              contractorCif,
+              awardAmount,
+              awardDate,
+              awardResolutionNumber,
             },
           });
 
@@ -422,7 +479,10 @@ export async function POST(request: NextRequest) {
             create: { projectId: updatedProject.id, documentId: doc.id },
             update: {},
           });
-          await appendNote({ projectId: updatedProject.id }, String(p.notes || ""));
+          await appendNote(
+            { projectId: updatedProject.id },
+            buildAwardNoteText(String(p.notes || ""))
+          );
         } else {
           const createdProject = await tx.project.create({
             data: {
@@ -433,6 +493,12 @@ export async function POST(request: NextRequest) {
               adminFileNumber,
               budgetModFileNumber,
               status,
+              contractAwarded,
+              contractorName,
+              contractorCif,
+              awardAmount,
+              awardDate,
+              awardResolutionNumber,
               ...(targetGrantId && allocatedAmount > 0
                 ? {
                     projectGrants: {
@@ -456,7 +522,10 @@ export async function POST(request: NextRequest) {
               documentId: doc.id,
             },
           });
-          await appendNote({ projectId: createdProject.id }, String(p.notes || ""));
+          await appendNote(
+            { projectId: createdProject.id },
+            buildAwardNoteText(String(p.notes || ""))
+          );
         }
       }
 

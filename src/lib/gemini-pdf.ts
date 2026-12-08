@@ -29,6 +29,12 @@ export interface ExistingProjectContext {
   adminFileNumber: string;
   budgetModFileNumber: string;
   status: ProjectStatusType;
+  contractAwarded?: boolean;
+  contractorName?: string | null;
+  contractorCif?: string | null;
+  awardAmount?: number | null;
+  awardDate?: string | null;
+  awardResolutionNumber?: string | null;
   linkedGrantIds: string[];
   documentNames?: string[];
 }
@@ -219,6 +225,36 @@ const RESPONSE_SCHEMA = {
             description:
               "Importe en euros financiado con la subvención vinculada (0 si no hay subvención vinculada).",
           },
+          contractAwarded: {
+            type: Type.BOOLEAN,
+            description:
+              "true ÚNICAMENTE si el PDF acredita la ADJUDICACIÓN de un contrato (Decreto de Alcaldía, Acuerdo de Junta de Gobierno o Notificación al Contratista adjudicando obras/suministros/servicios a un contratista concreto) o si el proyecto ya estaba adjudicado. false si es solo una concesión de subvención o una memoria valorada sin adjudicación.",
+          },
+          contractorName: {
+            type: Type.STRING,
+            description:
+              "Razón social o nombre completo del contratista adjudicatario (ej. 'ELECTRO SALVALUZ, S.L.'). Cadena vacía si no hay adjudicación de contrato.",
+          },
+          contractorCif: {
+            type: Type.STRING,
+            description:
+              "CIF/NIF del contratista adjudicatario (ej. 'B13254396'). Cadena vacía si no consta.",
+          },
+          awardAmount: {
+            type: Type.NUMBER,
+            description:
+              "Importe total de adjudicación del contrato en euros (IVA incluido). Usar 0 si no hay adjudicación.",
+          },
+          awardDate: {
+            type: Type.STRING,
+            description:
+              "Fecha de la resolución/decreto de adjudicación en formato estricto YYYY-MM-DD. Cadena vacía si no hay adjudicación.",
+          },
+          awardResolutionNumber: {
+            type: Type.STRING,
+            description:
+              "Número de Decreto de Alcaldía, Resolución o Acuerdo de adjudicación (ej. 'Decreto 2026-0946'). Cadena vacía si no consta.",
+          },
           notes: {
             type: Type.STRING,
             description:
@@ -239,6 +275,12 @@ const RESPONSE_SCHEMA = {
           "linkedNewGrantIndex",
           "linkedExistingGrantId",
           "allocatedAmount",
+          "contractAwarded",
+          "contractorName",
+          "contractorCif",
+          "awardAmount",
+          "awardDate",
+          "awardResolutionNumber",
           "notes",
         ],
       },
@@ -419,7 +461,11 @@ export async function analyzePdfWithGemini(params: {
                 p.ownFundsAmount
               }€ | ExpAdmin="${p.adminFileNumber}" | ExpModPres="${
                 p.budgetModFileNumber
-              }" | Estado=${p.status} | SubvencionesVinculadas=[${p.linkedGrantIds.join(
+              }" | Estado=${p.status} | ContratoAdjudicado=${
+                p.contractAwarded
+                  ? `SÍ (${p.contractorName || "contratista"} · ${p.awardAmount ?? p.totalBudget}€ · ${p.awardResolutionNumber || ""})`
+                  : "NO"
+              } | SubvencionesVinculadas=[${p.linkedGrantIds.join(
                 ", "
               )}] | DocumentosAdjuntos=[${(p.documentNames || []).join(" ; ")}]`
           )
@@ -458,6 +504,16 @@ REGLA CRÍTICA 3 — MÚLTIPLES PROYECTOS DISTINTOS BAJO LA MISMA SUBVENCIÓN (N
   * En su lugar, marca action = "CREATE" (crear un PROYECTO NUEVO independiente) y vincúlalo a la MISMA subvención existente mediante linkedExistingGrantId.
   * Si el presupuesto total del nuevo proyecto supera el importe "Disponible" (availableAmount) de la subvención existente, asigna en allocatedAmount como máximo el remanente disponible de esa subvención y pon la diferencia en ownFundsAmount (fondos propios) para que el proyecto cuadre al 100% sin exceder la subvención concedida.
 - Si NO coincide con ningún registro abierto, marca action = "CREATE" y deja existingGrantId / existingProjectId vacío.
+
+REGLA CRÍTICA 4 — RECONOCIMIENTO DE ADJUDICACIÓN DE CONTRATO:
+- Detecta siempre si el PDF acredita la ADJUDICACIÓN DE UN CONTRATO (por ejemplo: Resolución/Decreto de Alcaldía de adjudicación de contrato menor o licitación, Acuerdo de Junta de Gobierno de adjudicación, Notificación al Contratista o contrato formalizado).
+- Distingue claramente entre "concesión de subvención" (Diputación/JCCM/Ministerio concede dinero al Ayuntamiento -> contractAwarded=false) y "adjudicación de contrato" (el Ayuntamiento adjudica una obra, suministro o servicio a una empresa o profesional concreto -> contractAwarded=true).
+- Cuando el PDF acredite una adjudicación de contrato:
+  * Pon contractAwarded = true.
+  * Extrae con precisión contractorName (empresa/adjudicatario), contractorCif (CIF/NIF), awardAmount (importe de adjudicación IVA incluido), awardDate (fecha del decreto/resolución YYYY-MM-DD) y awardResolutionNumber (ej. "Decreto 2026-0946").
+  * Actualiza adminFileNumber con el expediente municipal de contratación si figura en el PDF (ej. "1382/2026") y propón status = "EN_CURSO" (salvo que ya sea "FINALIZADO").
+  * Incluye en notes los detalles relevantes de la adjudicación (base imponible + IVA, plazo de ejecución, partida presupuestaria).
+- Si el proyecto ya estaba adjudicado en el catálogo y este PDF NO es una adjudicación nueva, conserva contractAwarded=true y sus datos previos de adjudicación.
 
 REGLAS ADICIONALES DE EXTRACCIÓN:
 1. Todos los importes son números en euros (sin € ni puntos de miles; usa punto decimal si hay céntimos). Ejemplo: "63.000,00" -> 63000.
@@ -712,6 +768,40 @@ ${projectsCatalogText}`;
           ? rawBudgetModFile.slice(0, 120)
           : matchedProject?.budgetModFileNumber || "PENDIENTE";
 
+      const pdfAwarded = Boolean(p.contractAwarded);
+      const contractAwarded = pdfAwarded || Boolean(matchedProject?.contractAwarded);
+      const contractorName = contractAwarded
+        ? String(p.contractorName || matchedProject?.contractorName || "")
+            .trim()
+            .slice(0, 220)
+        : "";
+      const contractorCif = contractAwarded
+        ? String(p.contractorCif || matchedProject?.contractorCif || "")
+            .trim()
+            .slice(0, 40)
+        : "";
+      const rawAwardAmount = roundMoney(p.awardAmount);
+      const awardAmount = contractAwarded
+        ? rawAwardAmount > 0
+          ? rawAwardAmount
+          : matchedProject?.awardAmount ?? (totalBudget > 0 ? totalBudget : null)
+        : null;
+      const rawAwardDate = String(p.awardDate || "").trim();
+      const awardDate = contractAwarded
+        ? rawAwardDate.match(/^\d{4}-\d{2}-\d{2}/)
+          ? rawAwardDate.slice(0, 10)
+          : matchedProject?.awardDate
+          ? matchedProject.awardDate.slice(0, 10)
+          : ""
+        : "";
+      const awardResolutionNumber = contractAwarded
+        ? String(
+            p.awardResolutionNumber || matchedProject?.awardResolutionNumber || ""
+          )
+            .trim()
+            .slice(0, 120)
+        : "";
+
       return {
         include: true,
         operation,
@@ -735,6 +825,12 @@ ${projectsCatalogText}`;
         linkedNewGrantIndex,
         linkedExistingGrantId,
         allocatedAmount,
+        contractAwarded,
+        contractorName,
+        contractorCif,
+        awardAmount,
+        awardDate,
+        awardResolutionNumber,
         notes: String(p.notes || "").trim(),
       };
     })

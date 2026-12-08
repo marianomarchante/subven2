@@ -47,11 +47,17 @@ model Project {
   description         String?           @db.Text
   totalBudget         Decimal           @db.Decimal(14, 2)
   ownFundsAmount      Decimal           @default(0) @db.Decimal(14, 2)
-  adminFileNumber     String
-  budgetModFileNumber String
-  status              ProjectStatus     @default(PLANIFICADO)
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  adminFileNumber       String
+  budgetModFileNumber   String
+  status                ProjectStatus     @default(PLANIFICADO)
+  contractAwarded       Boolean           @default(false)
+  contractorName        String?
+  contractorCif         String?
+  awardAmount           Decimal?          @db.Decimal(14, 2)
+  awardDate             DateTime?
+  awardResolutionNumber String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
   projectGrants       ProjectGrant[]
   notes               Note[]

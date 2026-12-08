@@ -5,6 +5,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  Award,
   Building2,
   CheckCircle2,
   FileText,
@@ -192,6 +193,24 @@ function getProjectDiffs(
   }
   if (existing.status !== draft.status) {
     diffs.push({ label: "Estado", before: existing.status, after: draft.status });
+  }
+  if (Boolean(existing.contractAwarded) !== Boolean(draft.contractAwarded)) {
+    diffs.push({
+      label: "Adjudicación de contrato",
+      before: existing.contractAwarded ? "Adjudicado" : "Sin adjudicar",
+      after: draft.contractAwarded
+        ? `ADJUDICADO${draft.contractorName ? ` (${draft.contractorName})` : ""}`
+        : "Sin adjudicar",
+    });
+  } else if (
+    draft.contractAwarded &&
+    (existing.contractorName || "").trim() !== draft.contractorName.trim()
+  ) {
+    diffs.push({
+      label: "Adjudicatario",
+      before: existing.contractorName || "—",
+      after: draft.contractorName || "—",
+    });
   }
   return diffs;
 }
@@ -395,6 +414,12 @@ export function PdfImportModal({
         linkedNewGrantIndex: grants.length > 0 ? 0 : null,
         linkedExistingGrantId: null,
         allocatedAmount: 0,
+        contractAwarded: false,
+        contractorName: "",
+        contractorCif: "",
+        awardAmount: null,
+        awardDate: "",
+        awardResolutionNumber: "",
         notes: "",
       },
     ]);
@@ -1523,6 +1548,109 @@ export function PdfImportModal({
                                 }
                               />
                             </div>
+                          </div>
+
+                          <div className="md:col-span-2 rounded-lg border border-teal-200/90 bg-teal-50/50 p-2.5 space-y-2">
+                            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-teal-950">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(p.contractAwarded)}
+                                onChange={(e) =>
+                                  updateProject(idx, {
+                                    contractAwarded: e.target.checked,
+                                    awardAmount:
+                                      e.target.checked && !p.awardAmount
+                                        ? p.totalBudget
+                                        : p.awardAmount,
+                                  })
+                                }
+                                className="h-4 w-4 rounded border-teal-400 accent-teal-600"
+                              />
+                              <Award className="h-3.5 w-3.5 text-teal-700" />
+                              <span>Contrato adjudicado (se reflejará en el Bloc de Notas y Seguimiento)</span>
+                            </label>
+
+                            {p.contractAwarded && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1">
+                                <div className="lg:col-span-2">
+                                  <label className="mb-0.5 block text-[10px] font-medium text-teal-900">
+                                    Adjudicatario / Contratista
+                                  </label>
+                                  <Input
+                                    value={p.contractorName}
+                                    onChange={(e) =>
+                                      updateProject(idx, {
+                                        contractorName: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Empresa adjudicataria"
+                                    className="h-8 bg-white text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-medium text-teal-900">
+                                    CIF / NIF
+                                  </label>
+                                  <Input
+                                    value={p.contractorCif}
+                                    onChange={(e) =>
+                                      updateProject(idx, {
+                                        contractorCif: e.target.value,
+                                      })
+                                    }
+                                    placeholder="B13..."
+                                    className="h-8 bg-white font-mono text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-medium text-teal-900">
+                                    Importe adj. (€)
+                                  </label>
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={p.awardAmount ?? ""}
+                                    onChange={(e) =>
+                                      updateProject(idx, {
+                                        awardAmount: Number(e.target.value) || 0,
+                                      })
+                                    }
+                                    className="h-8 bg-white font-mono text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-0.5 block text-[10px] font-medium text-teal-900">
+                                    Fecha adj.
+                                  </label>
+                                  <Input
+                                    type="date"
+                                    value={p.awardDate}
+                                    onChange={(e) =>
+                                      updateProject(idx, {
+                                        awardDate: e.target.value,
+                                      })
+                                    }
+                                    className="h-8 bg-white text-xs"
+                                  />
+                                </div>
+                                <div className="sm:col-span-2 lg:col-span-5">
+                                  <label className="mb-0.5 block text-[10px] font-medium text-teal-900">
+                                    Decreto / Resolución de adjudicación
+                                  </label>
+                                  <Input
+                                    value={p.awardResolutionNumber}
+                                    onChange={(e) =>
+                                      updateProject(idx, {
+                                        awardResolutionNumber: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Ej. Decreto 2026-0946"
+                                    className="h-8 bg-white text-xs"
+                                  />
+                                </div>
+                              </div>
+                            )}
                           </div>
 
                           <div className="md:col-span-2">
