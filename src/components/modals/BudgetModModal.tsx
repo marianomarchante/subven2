@@ -126,6 +126,8 @@ export function BudgetModModal({
   const [revenueConceptCode, setRevenueConceptCode] = React.useState("");
   const [revenueAmount, setRevenueAmount] = React.useState<number>(0);
   const [grantTitle, setGrantTitle] = React.useState("");
+  const [grantingBody, setGrantingBody] = React.useState("");
+  const [grantResolutionDate, setGrantResolutionDate] = React.useState("");
   const [financingType, setFinancingType] = React.useState(
     "Subvenciones de entidades públicas:"
   );
@@ -189,6 +191,8 @@ export function BudgetModModal({
         setRevenueConceptCode("");
         setRevenueAmount(0);
         setGrantTitle("");
+        setGrantingBody("");
+        setGrantResolutionDate("");
         setFinancingOrigin("");
         setExpedienteNumber("");
         setExpenses([]);
@@ -198,6 +202,10 @@ export function BudgetModModal({
       setRevenueConceptCode(grant.revenueBudgetApp ?? "");
       setRevenueAmount(Math.round((Number(grant.totalAmount) + Number.EPSILON) * 100) / 100);
       setGrantTitle(grant.title);
+      setGrantingBody(grant.grantingBody ?? "");
+      setGrantResolutionDate(
+        grant.resolutionDate ? grant.resolutionDate.slice(0, 10) : ""
+      );
       setFinancingType("Subvenciones de entidades públicas:");
       setFinancingOrigin(`${grant.grantingBody} — ${grant.title}`);
       setJustification(
@@ -391,6 +399,8 @@ export function BudgetModModal({
           intervencionDate,
           resolucionDate,
           grantTitle: grantTitle.trim(),
+          grantingBody: grantingBody.trim(),
+          grantResolutionDate: grantResolutionDate.trim(),
           revenueConceptCode: revenueConceptCode.trim().slice(0, 12),
           revenueAmount: totalRevenue,
           financingType: financingType.trim(),
@@ -852,6 +862,30 @@ export function BudgetModModal({
                 <Input
                   value={grantTitle}
                   onChange={(e) => setGrantTitle(e.target.value)}
+                  className="bg-white text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Órgano de otorgamiento (Providencia)
+                </label>
+                <Input
+                  value={grantingBody}
+                  onChange={(e) => setGrantingBody(e.target.value)}
+                  placeholder="Ej: Junta de Comunidades de Castilla-La Mancha"
+                  className="bg-white text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Fecha de otorgamiento de la subvención (Providencia)
+                </label>
+                <Input
+                  type="date"
+                  value={grantResolutionDate}
+                  onChange={(e) => setGrantResolutionDate(e.target.value)}
                   className="bg-white text-xs"
                 />
               </div>

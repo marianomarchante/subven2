@@ -50,6 +50,7 @@ interface GenerateRequestBody {
   resolucionDate: string;
   grantTitle?: string;
   grantingBody?: string;
+  grantResolutionDate?: string;
   revenueConceptCode: string;
   revenueAmount?: number;
   financingType?: string;
@@ -134,7 +135,13 @@ export async function POST(request: NextRequest) {
 
     const grant = await prisma.grant.findUnique({
       where: { id: grantId },
-      select: { id: true, title: true, grantingBody: true, totalAmount: true },
+      select: {
+        id: true,
+        title: true,
+        grantingBody: true,
+        totalAmount: true,
+        resolutionDate: true,
+      },
     });
 
     if (!grant) {
@@ -197,6 +204,11 @@ export async function POST(request: NextRequest) {
       resolucionDate: String(body.resolucionDate || "").trim() || todayIso,
       grantTitle: String(body.grantTitle || "").trim() || grant.title,
       grantingBody: String(body.grantingBody || "").trim() || grant.grantingBody,
+      grantResolutionDate:
+        String(body.grantResolutionDate || "").trim() ||
+        (grant.resolutionDate
+          ? grant.resolutionDate.toISOString().slice(0, 10)
+          : undefined),
       revenueConceptCode,
       revenueAmount: totalRevenue,
       financingType:

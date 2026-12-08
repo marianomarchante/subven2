@@ -30,6 +30,7 @@ export interface BudgetModInput {
   resolucionDate: string; // YYYY-MM-DD
   grantTitle: string;
   grantingBody: string;
+  grantResolutionDate?: string; // YYYY-MM-DD
   revenueConceptCode: string; // max 12 chars
   revenueAmount: number;
   financingType: string;
@@ -150,6 +151,85 @@ function safeSlug(raw: string): string {
   );
 }
 
+function tokenizeParagraph(trimmed: string): string[] {
+  // Mantener unidos importes con su símbolo € para no dejar "€" huérfano al inicio de línea
+  const protectedPara = trimmed.replace(/(\d)\s+(€[.,;:)]?)/g, "$1\u00A0$2");
+  return protectedPara
+    .split(/[ \t]+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/\u00A0/g, " "));
+}
+
+function wrapTokensToLines(
+  tokens: string[],
+  font: PDFFont,
+  fontSize: number,
+  firstLineMaxWidth: number,
+  otherLinesMaxWidth: number
+): string[][] {
+  const lines: string[][] = [];
+  let current: string[] = [];
+  let currentWidth = 0;
+  const spaceWidth = font.widthOfTextAtSize(" ", fontSize);
+
+  const getLimit = () =>
+    lines.length === 0 ? firstLineMaxWidth : otherLinesMaxWidth;
+
+  for (const rawWord of tokens) {
+    const wordW = font.widthOfTextAtSize(rawWord, fontSize);
+    const limit = getLimit();
+
+    if (current.length === 0) {
+      if (wordW <= limit) {
+        current.push(rawWord);
+        currentWidth = wordW;
+      } else {
+        // Palabra más larga que la línea: trocear por carácter
+        let chunk = "";
+        for (const ch of rawWord) {
+          if (font.widthOfTextAtSize(chunk + ch, fontSize) <= limit) {
+            chunk += ch;
+          } else {
+            if (chunk) lines.push([chunk]);
+            chunk = ch;
+          }
+        }
+        if (chunk) {
+          current = [chunk];
+          currentWidth = font.widthOfTextAtSize(chunk, fontSize);
+        }
+      }
+    } else if (currentWidth + spaceWidth + wordW <= limit) {
+      current.push(rawWord);
+      currentWidth += spaceWidth + wordW;
+    } else {
+      lines.push(current);
+      const nextLimit = getLimit();
+      if (wordW <= nextLimit) {
+        current = [rawWord];
+        currentWidth = wordW;
+      } else {
+        let chunk = "";
+        for (const ch of rawWord) {
+          if (font.widthOfTextAtSize(chunk + ch, fontSize) <= nextLimit) {
+            chunk += ch;
+          } else {
+            if (chunk) lines.push([chunk]);
+            chunk = ch;
+          }
+        }
+        current = chunk ? [chunk] : [];
+        currentWidth = chunk ? font.widthOfTextAtSize(chunk, fontSize) : 0;
+      }
+    }
+  }
+
+  if (current.length > 0) {
+    lines.push(current);
+  }
+  return lines;
+}
+
 function wrapText(
   text: string,
   font: PDFFont,
@@ -166,34 +246,11 @@ function wrapText(
       lines.push("");
       continue;
     }
-    // Mantener unidos importes con su símbolo € para no dejar "€" huérfano al inicio de línea
-    const protectedPara = trimmed.replace(/(\d)\s+(€[.,;:)]?)/g, "$1\u00A0$2");
-    const words = protectedPara.split(/[ \t]+/).map((w) => w.replace(/\u00A0/g, " "));
-    let current = "";
-
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-        current = candidate;
-      } else {
-        if (current) lines.push(current);
-        if (font.widthOfTextAtSize(word, fontSize) > maxWidth) {
-          let chunk = "";
-          for (const ch of word) {
-            if (font.widthOfTextAtSize(chunk + ch, fontSize) <= maxWidth) {
-              chunk += ch;
-            } else {
-              if (chunk) lines.push(chunk);
-              chunk = ch;
-            }
-          }
-          current = chunk;
-        } else {
-          current = word;
-        }
-      }
+    const tokens = tokenizeParagraph(trimmed);
+    const tokenLines = wrapTokensToLines(tokens, font, fontSize, maxWidth, maxWidth);
+    for (const tl of tokenLines) {
+      lines.push(tl.join(" "));
     }
-    if (current) lines.push(current);
   }
   return lines;
 }
@@ -305,6 +362,115 @@ class OfficialTemplatePdfBuilder {
     this.y -= 14;
   }
 
+  private drawTokenLine(
+    tokens: string[],
+    startX: number,
+    maxWidth: number,
+    font: PDFFont,
+    fontSize: number,
+    justify: boolean,
+    boldPrefix?: string
+  ): void {
+    const normalSpace = font.widthOfTextAtSize(" ", fontSize);
+
+    if (boldPrefix) {
+      const prefixW = this.fontBold.widthOfTextAtSize(boldPrefix, fontSize);
+      const minPrefixGap = Math.max(normalSpace + 1.5, 4);
+
+      if (justify && tokens.length > 0) {
+        const bodyWidths = tokens.map((t) => font.widthOfTextAtSize(t, fontSize));
+        const totalGlyphs =
+          prefixW + bodyWidths.reduce((acc, w) => acc + w, 0);
+        const gaps = tokens.length; // espacio tras el prefijo + espacios entre palabras
+        const rawGap = (maxWidth - totalGlyphs) / gaps;
+        // Evitar huecos exagerados si solo cupo 1 palabra muy corta
+        const gap =
+          rawGap >= normalSpace * 0.7 && rawGap <= normalSpace * 6
+            ? rawGap
+            : minPrefixGap;
+
+        this.currentPage.drawText(boldPrefix, {
+          x: startX,
+          y: this.y,
+          size: fontSize,
+          font: this.fontBold,
+          color: INK_BLACK,
+        });
+        let cx = startX + prefixW + Math.max(gap, minPrefixGap);
+        // Recalcular separación de las palabras restantes si el gap tras el prefijo fue clamped
+        const remainingGaps = tokens.length - 1;
+        const bodySum = bodyWidths.reduce((acc, w) => acc + w, 0);
+        const wordGap =
+          remainingGaps > 0
+            ? (startX + maxWidth - cx - bodySum) / remainingGaps
+            : 0;
+        const effectiveWordGap =
+          remainingGaps > 0 && wordGap >= normalSpace * 0.65 && wordGap <= normalSpace * 6
+            ? wordGap
+            : normalSpace;
+
+        for (let i = 0; i < tokens.length; i++) {
+          this.currentPage.drawText(tokens[i], {
+            x: cx,
+            y: this.y,
+            size: fontSize,
+            font,
+            color: INK_BLACK,
+          });
+          cx += bodyWidths[i] + effectiveWordGap;
+        }
+      } else {
+        this.currentPage.drawText(boldPrefix, {
+          x: startX,
+          y: this.y,
+          size: fontSize,
+          font: this.fontBold,
+          color: INK_BLACK,
+        });
+        if (tokens.length > 0) {
+          this.currentPage.drawText(tokens.join(" "), {
+            x: startX + prefixW + minPrefixGap,
+            y: this.y,
+            size: fontSize,
+            font,
+            color: INK_BLACK,
+          });
+        }
+      }
+      return;
+    }
+
+    if (tokens.length === 0) return;
+
+    if (justify && tokens.length > 1) {
+      const widths = tokens.map((t) => font.widthOfTextAtSize(t, fontSize));
+      const totalWordsW = widths.reduce((acc, w) => acc + w, 0);
+      const rawGap = (maxWidth - totalWordsW) / (tokens.length - 1);
+      if (rawGap >= normalSpace * 0.65 && rawGap <= normalSpace * 6) {
+        let cx = startX;
+        for (let i = 0; i < tokens.length; i++) {
+          this.currentPage.drawText(tokens[i], {
+            x: cx,
+            y: this.y,
+            size: fontSize,
+            font,
+            color: INK_BLACK,
+          });
+          cx += widths[i] + rawGap;
+        }
+        return;
+      }
+    }
+
+    this.currentPage.drawText(tokens.join(" "), {
+      x: startX,
+      y: this.y,
+      size: fontSize,
+      font,
+      color: INK_BLACK,
+    });
+  }
+
   drawParagraph(
     text: string,
     options?: {
@@ -313,85 +479,79 @@ class OfficialTemplatePdfBuilder {
       fontSize?: number;
       spaceAfter?: number;
       indent?: number;
+      justify?: boolean;
     }
   ): void {
     const fontSize = options?.fontSize ?? 9.5;
     const lineHeight = fontSize * 1.42;
     const spaceAfter = options?.spaceAfter ?? 6.5;
     const indent = options?.indent ?? 0;
+    const justify = options?.justify !== false;
+    const startX = MARGIN_LEFT + indent;
     const maxWidth = CONTENT_WIDTH - indent;
+    const bodyFont = options?.italic ? this.fontItalic : this.fontRegular;
 
-    if (options?.boldPrefix) {
-      const prefix = sanitizeWinAnsi(options.boldPrefix);
-      const rest = sanitizeWinAnsi(text);
-      const fullText = `${prefix} ${rest}`;
-      const lines = wrapText(fullText, this.fontRegular, fontSize, maxWidth);
-      const prefixWidth = this.fontBold.widthOfTextAtSize(prefix, fontSize) + 4;
+    const clean = sanitizeWinAnsi(text);
+    const paragraphs = clean.split("\n");
+    const prefix = options?.boldPrefix
+      ? sanitizeWinAnsi(options.boldPrefix).trim()
+      : undefined;
 
-      for (let i = 0; i < lines.length; i++) {
+    for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
+      const trimmed = paragraphs[pIdx].trim();
+      const applyPrefix = pIdx === 0 && Boolean(prefix);
+
+      if (!trimmed && !applyPrefix) {
         this.ensureSpace(lineHeight);
-        const line = lines[i];
-        if (i === 0 && line.startsWith(prefix)) {
-          this.currentPage.drawText(prefix, {
-            x: MARGIN_LEFT + indent,
-            y: this.y,
-            size: fontSize,
-            font: this.fontBold,
-            color: INK_BLACK,
-          });
-          const remainder = line.slice(prefix.length).trimStart();
-          if (remainder) {
-            this.currentPage.drawText(remainder, {
-              x: MARGIN_LEFT + indent + prefixWidth,
-              y: this.y,
-              size: fontSize,
-              font: options.italic ? this.fontItalic : this.fontRegular,
-              color: INK_BLACK,
-            });
-          }
-        } else {
-          this.currentPage.drawText(line, {
-            x: MARGIN_LEFT + indent,
-            y: this.y,
-            size: fontSize,
-            font: options.italic ? this.fontItalic : this.fontRegular,
-            color: INK_BLACK,
-          });
-        }
+        this.y -= lineHeight;
+        continue;
+      }
+
+      const tokens = trimmed ? tokenizeParagraph(trimmed) : [];
+      const prefixReserve = applyPrefix
+        ? this.fontBold.widthOfTextAtSize(prefix!, fontSize) + 4.5
+        : 0;
+      const firstLineMax = Math.max(40, maxWidth - prefixReserve);
+      const tokenLines =
+        tokens.length > 0
+          ? wrapTokensToLines(tokens, bodyFont, fontSize, firstLineMax, maxWidth)
+          : [[]];
+
+      for (let i = 0; i < tokenLines.length; i++) {
+        this.ensureSpace(lineHeight);
+        const isLastLine = i === tokenLines.length - 1;
+        this.drawTokenLine(
+          tokenLines[i],
+          startX,
+          maxWidth,
+          bodyFont,
+          fontSize,
+          justify && !isLastLine,
+          applyPrefix && i === 0 ? prefix : undefined
+        );
         this.y -= lineHeight;
       }
-      this.y -= spaceAfter;
-      return;
     }
 
-    const font = options?.italic ? this.fontItalic : this.fontRegular;
-    const lines = wrapText(text, font, fontSize, maxWidth);
-    for (const line of lines) {
-      this.ensureSpace(lineHeight);
-      if (line) {
-        this.currentPage.drawText(line, {
-          x: MARGIN_LEFT + indent,
-          y: this.y,
-          size: fontSize,
-          font,
-          color: INK_BLACK,
-        });
-      }
-      this.y -= lineHeight;
-    }
     this.y -= spaceAfter;
   }
 
   drawBullet(text: string, fontSize = 9.2): void {
     const lineHeight = fontSize * 1.4;
     const bulletIndent = 13;
-    const lines = wrapText(
-      text,
+    const startX = MARGIN_LEFT + bulletIndent;
+    const maxWidth = CONTENT_WIDTH - bulletIndent;
+    const clean = sanitizeWinAnsi(text).trim();
+    const tokens = tokenizeParagraph(clean);
+    const tokenLines = wrapTokensToLines(
+      tokens,
       this.fontRegular,
       fontSize,
-      CONTENT_WIDTH - bulletIndent
+      maxWidth,
+      maxWidth
     );
-    for (let i = 0; i < lines.length; i++) {
+
+    for (let i = 0; i < tokenLines.length; i++) {
       this.ensureSpace(lineHeight);
       if (i === 0) {
         this.currentPage.drawText("•", {
@@ -402,13 +562,15 @@ class OfficialTemplatePdfBuilder {
           color: INK_HEADING,
         });
       }
-      this.currentPage.drawText(lines[i], {
-        x: MARGIN_LEFT + bulletIndent,
-        y: this.y,
-        size: fontSize,
-        font: this.fontRegular,
-        color: INK_BLACK,
-      });
+      const isLastLine = i === tokenLines.length - 1;
+      this.drawTokenLine(
+        tokenLines[i],
+        startX,
+        maxWidth,
+        this.fontRegular,
+        fontSize,
+        !isLastLine
+      );
       this.y -= lineHeight;
     }
     this.y -= 3;
@@ -787,8 +949,8 @@ class OfficialTemplatePdfBuilder {
     isoDate: string,
     sedeUrl?: string
   ): void {
-    this.ensureSpace(40);
-    this.y -= 8;
+    this.ensureSpace(32);
+    this.y -= 5;
 
     const line1 = "DOCUMENTO FIRMADO ELECTRÓNICAMENTE";
     const w1 = this.fontBold.widthOfTextAtSize(line1, 8.5);
@@ -869,33 +1031,39 @@ export async function generateBudgetModificationPdfs(
   const pdf1 = new OfficialTemplatePdfBuilder(runningHeader);
   await pdf1.init();
   pdf1.drawMainTitle("1. PROVIDENCIA DE ALCALDÍA");
+  const grantDateClause = input.grantResolutionDate?.trim()
+    ? ` mediante resolución de fecha ${formatLongSpanishDate(input.grantResolutionDate)}`
+    : "";
+  const grantingBodyClause = input.grantingBody?.trim()
+    ? ` por ${input.grantingBody.trim()}`
+    : "";
   pdf1.drawParagraph(
-    `Vistas las resoluciones de otorgamiento de subvención y documentos justificativos del compromiso firme de aportación (${input.grantTitle}) que constan en la presente memoria como documentos adjuntos.`,
-    { italic: true, spaceAfter: 10 }
+    `Vistas las resoluciones de otorgamiento de subvención y documentos justificativos del compromiso firme de aportación correspondientes a la subvención "${input.grantTitle}", concedida${grantingBodyClause}${grantDateClause}, por importe de ${formatEur(totalRevenue)}.`,
+    { italic: true, spaceAfter: 8 }
   );
   pdf1.drawCenteredHeading("DISPONGO");
   pdf1.drawParagraph(
     "Incoar el expediente de modificación de créditos bajo la modalidad de Generación de créditos en los términos que se indican en la Memoria de Alcaldía.",
-    { boldPrefix: "PRIMERO." }
+    { boldPrefix: "PRIMERO.", spaceAfter: 5 }
   );
   pdf1.drawParagraph(
     "Que, por Secretaría, se emita informe sobre la Legislación aplicable y el procedimiento a seguir para efectuar la referida modificación en el Presupuesto.",
-    { boldPrefix: "SEGUNDO." }
+    { boldPrefix: "SEGUNDO.", spaceAfter: 5 }
   );
   pdf1.drawParagraph(
     "Que por la Intervención de este Ayuntamiento se emita el informe correspondiente y se elabore el Informe de Evaluación del Cumplimiento del Objetivo de Estabilidad Presupuestaria, en su caso.",
-    { boldPrefix: "TERCERO." }
+    { boldPrefix: "TERCERO.", spaceAfter: 5 }
   );
   pdf1.drawParagraph(
     "Que tras el informe se remita el expediente a Alcaldía para que resuelva al respecto del mismo.",
-    { boldPrefix: "CUARTO.", spaceAfter: 12 }
+    { boldPrefix: "CUARTO.", spaceAfter: 9 }
   );
 
   pdf1.drawCenteredHeading("MEMORIA DE ALCALDÍA");
   pdf1.drawSubHeading("1.º MODALIDAD");
   pdf1.drawParagraph(
     `El expediente de modificación de créditos n.º ${input.expedienteNumber} del Presupuesto en vigor, en la modalidad de Generación de crédito, de acuerdo con el siguiente detalle:`,
-    { spaceAfter: 8 }
+    { spaceAfter: 6 }
   );
   pdf1.drawGenerationTable({
     expenses: input.expenses,
@@ -907,10 +1075,10 @@ export async function generateBudgetModificationPdfs(
 
   pdf1.drawSubHeading("2.º FINANCIACIÓN");
   pdf1.drawParagraph(input.financingType, { spaceAfter: 2 });
-  pdf1.drawParagraph(input.financingOrigin, { spaceAfter: 8 });
+  pdf1.drawParagraph(input.financingOrigin, { spaceAfter: 6 });
 
   pdf1.drawSubHeading("3.º JUSTIFICACIÓN");
-  pdf1.drawParagraph(input.justification, { spaceAfter: 10 });
+  pdf1.drawParagraph(input.justification, { spaceAfter: 7 });
   pdf1.drawSignatureBlock(input.municipality, input.providenciaDate, input.sedeUrl);
   const buf1 = await pdf1.finalize();
 
