@@ -276,6 +276,91 @@ function roundMoney(value: unknown): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getErrorText(err: unknown): string {
+  if (err instanceof Error) return err.message || String(err);
+  if (typeof err === "string") return err;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
+function isTransientGeminiError(err: unknown): boolean {
+  const text = getErrorText(err).toLowerCase();
+  return (
+    text.includes("503") ||
+    text.includes("unavailable") ||
+    text.includes("high demand") ||
+    text.includes("overloaded") ||
+    text.includes("429") ||
+    text.includes("resource_exhausted") ||
+    text.includes("rate limit") ||
+    text.includes("deadline_exceeded") ||
+    text.includes("etimedout") ||
+    text.includes("econnreset")
+  );
+}
+
+function isModelUnavailableError(err: unknown): boolean {
+  const text = getErrorText(err).toLowerCase();
+  return (
+    text.includes("404") ||
+    text.includes("not_found") ||
+    text.includes("is not found") ||
+    text.includes("not supported for generatecontent")
+  );
+}
+
+function formatFriendlyGeminiError(err: unknown): string {
+  const text = getErrorText(err).toLowerCase();
+  if (
+    text.includes("503") ||
+    text.includes("unavailable") ||
+    text.includes("high demand") ||
+    text.includes("overloaded")
+  ) {
+    return "Los servidores de Google Gemini están saturados temporalmente (error 503) incluso tras reintentar con modelos alternativos. Espera unos segundos y vuelve a pulsar «Analizar PDF con Gemini».";
+  }
+  if (
+    text.includes("429") ||
+    text.includes("resource_exhausted") ||
+    text.includes("quota")
+  ) {
+    return "Se ha alcanzado temporalmente el límite de peticiones de tu API de Google Gemini (error 429). Espera unos segundos e inténtalo de nuevo.";
+  }
+  if (
+    text.includes("401") ||
+    text.includes("403") ||
+    text.includes("api_key_invalid") ||
+    text.includes("permission_denied")
+  ) {
+    return "La clave GEMINI_API_KEY configurada en el servidor no es válida o no tiene permisos suficientes.";
+  }
+  return `No se pudo analizar el PDF con Google Gemini: ${getErrorText(err).slice(0, 260)}`;
+}
+
+function buildModelChain(): string[] {
+  const primary = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const envFallbacks = (process.env.GEMINI_FALLBACK_MODELS || "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+
+  const defaultFallbacks = [
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+  ];
+
+  const ordered = [primary, ...envFallbacks, ...defaultFallbacks].filter(Boolean);
+  return Array.from(new Set(ordered));
+}
+
 export async function analyzePdfWithGemini(params: {
   pdfBuffer: Buffer;
   originalName: string;
@@ -291,7 +376,7 @@ export async function analyzePdfWithGemini(params: {
     );
   }
 
-  const model = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const modelChain = buildModelChain();
   const ai = new GoogleGenAI({ apiKey });
 
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -372,33 +457,82 @@ ${grantsCatalogText}
 === CATÁLOGO DE PROYECTOS / EXPEDIENTES YA ABIERTOS EN SIGESUB ===
 ${projectsCatalogText}`;
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            inlineData: {
-              mimeType: "application/pdf",
-              data: params.pdfBuffer.toString("base64"),
-            },
-          },
-          { text: prompt },
-        ],
-      },
-    ],
-    config: {
-      temperature: 0.1,
-      responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
-    },
-  });
+  const pdfBase64 = params.pdfBuffer.toString("base64");
+  let rawText = "";
+  let usedModel = modelChain[0];
+  let lastError: unknown = null;
 
-  const rawText = (response.text || "").trim();
-  if (!rawText) {
-    throw new Error("Gemini devolvió una respuesta vacía al analizar el PDF.");
+  for (const candidateModel of modelChain) {
+    const maxAttempts = candidateModel === modelChain[0] ? 3 : 2;
+    let succeeded = false;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model: candidateModel,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: "application/pdf",
+                    data: pdfBase64,
+                  },
+                },
+                { text: prompt },
+              ],
+            },
+          ],
+          config: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+            responseSchema: RESPONSE_SCHEMA,
+          },
+        });
+
+        rawText = (response.text || "").trim();
+        if (!rawText) {
+          throw new Error("Gemini devolvió una respuesta vacía al analizar el PDF.");
+        }
+        usedModel = candidateModel;
+        succeeded = true;
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(
+          `[gemini-pdf] Fallo con modelo ${candidateModel} (intento ${attempt}/${maxAttempts}):`,
+          getErrorText(err).slice(0, 220)
+        );
+
+        // Si el modelo no existe en la cuenta, pasar inmediatamente al siguiente modelo
+        if (isModelUnavailableError(err)) {
+          break;
+        }
+
+        // Si es un error transitorio (503/429), esperar con backoff antes de reintentar
+        if (isTransientGeminiError(err)) {
+          if (attempt < maxAttempts) {
+            await sleep(attempt * 1500);
+            continue;
+          }
+          // Agotados reintentos en este modelo -> probar siguiente modelo de respaldo
+          break;
+        }
+
+        // Error definitivo (p.ej. API key inválida) -> cortar inmediatamente
+        throw new Error(formatFriendlyGeminiError(err));
+      }
+    }
+
+    if (succeeded) break;
   }
+
+  if (!rawText) {
+    throw new Error(formatFriendlyGeminiError(lastError));
+  }
+
+  const model = usedModel;
 
   let parsed: {
     detectedType?: string;
