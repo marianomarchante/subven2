@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Building2, Calendar, Euro, ShieldCheck } from "lucide-react";
+import { AlertCircle, Building2, Calendar, Euro, Hash, ShieldCheck } from "lucide-react";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,7 @@ export function GrantModal({
   const [resolutionDate, setResolutionDate] = React.useState("");
   const [justificationDeadline, setJustificationDeadline] = React.useState("");
   const [status, setStatus] = React.useState<GrantStatusType>("CONCEDIDA");
+  const [revenueBudgetApp, setRevenueBudgetApp] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -54,6 +55,7 @@ export function GrantModal({
         setResolutionDate(toInputDateValue(initialGrant.resolutionDate));
         setJustificationDeadline(toInputDateValue(initialGrant.justificationDeadline));
         setStatus(initialGrant.status);
+        setRevenueBudgetApp(initialGrant.revenueBudgetApp ?? "");
       } else {
         const today = new Date().toISOString().split("T")[0];
         const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
@@ -65,6 +67,7 @@ export function GrantModal({
         setResolutionDate(today);
         setJustificationDeadline(nextYear);
         setStatus("CONCEDIDA");
+        setRevenueBudgetApp("");
       }
     }
   }, [open, initialGrant]);
@@ -107,6 +110,7 @@ export function GrantModal({
         resolutionDate,
         justificationDeadline,
         status,
+        revenueBudgetApp: revenueBudgetApp.trim().slice(0, 12) || null,
       });
 
       if (!result.success) {
@@ -256,6 +260,27 @@ export function GrantModal({
                 required
               />
             </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Aplicación Presupuestaria de Ingresos
+            </label>
+            <span className="font-mono text-[10px] text-slate-400">
+              {revenueBudgetApp.length}/12 caracteres
+            </span>
+          </div>
+          <div className="relative">
+            <Hash className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              value={revenueBudgetApp}
+              onChange={(e) => setRevenueBudgetApp(e.target.value.slice(0, 12))}
+              maxLength={12}
+              placeholder="Ej: 761.00"
+              className="pl-9 font-mono"
+            />
           </div>
         </div>
 

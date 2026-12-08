@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
         resolutionDate: g.resolutionDate.toISOString(),
         justificationDeadline: g.justificationDeadline.toISOString(),
         status: g.status as GrantStatusType,
+        revenueBudgetApp: g.revenueBudgetApp,
       };
     });
 
@@ -110,6 +111,7 @@ export async function POST(request: NextRequest) {
       ownFundsAmount: Number(p.ownFundsAmount),
       adminFileNumber: p.adminFileNumber,
       budgetModFileNumber: p.budgetModFileNumber,
+      expenseBudgetApp: p.expenseBudgetApp,
       status: p.status as ProjectStatusType,
       contractAwarded: p.contractAwarded,
       contractorName: p.contractorName,

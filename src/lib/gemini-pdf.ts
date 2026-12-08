@@ -18,6 +18,7 @@ export interface ExistingGrantContext {
   resolutionDate: string;
   justificationDeadline: string;
   status: GrantStatusType;
+  revenueBudgetApp?: string | null;
 }
 
 export interface ExistingProjectContext {
@@ -28,6 +29,7 @@ export interface ExistingProjectContext {
   ownFundsAmount: number;
   adminFileNumber: string;
   budgetModFileNumber: string;
+  expenseBudgetApp?: string | null;
   status: ProjectStatusType;
   contractAwarded?: boolean;
   contractorName?: string | null;
@@ -132,6 +134,11 @@ const RESPONSE_SCHEMA = {
             enum: ["CONCEDIDA", "EN_EJECUCION", "JUSTIFICADA", "CERRADA"],
             description: "Estado adecuado tras aplicar este documento.",
           },
+          revenueBudgetApp: {
+            type: Type.STRING,
+            description:
+              "Aplicación presupuestaria municipal de INGRESOS (máximo 12 caracteres, ej. '761.00', '750.80', '76100'). Dejar cadena vacía si no figura en el PDF una aplicación presupuestaria municipal de ingresos (no pongas aplicaciones autonómicas/estatales de más de 12 caracteres).",
+          },
           notes: {
             type: Type.STRING,
             description:
@@ -148,6 +155,7 @@ const RESPONSE_SCHEMA = {
           "resolutionDate",
           "justificationDeadline",
           "status",
+          "revenueBudgetApp",
           "notes",
         ],
       },
@@ -204,6 +212,11 @@ const RESPONSE_SCHEMA = {
             type: Type.STRING,
             description:
               "Número de expediente de modificación presupuestaria. Si action='UPDATE' y el PDF no indica uno nuevo, conserva el existente; si no existe, usa 'PENDIENTE'.",
+          },
+          expenseBudgetApp: {
+            type: Type.STRING,
+            description:
+              "Aplicación presupuestaria municipal de GASTOS (máximo 12 caracteres, ej. '342.62200', '161.61900'). Si action='UPDATE' y el PDF no indica una nueva, conserva la existente; si no figura, dejar cadena vacía.",
           },
           status: {
             type: Type.STRING,
@@ -271,6 +284,7 @@ const RESPONSE_SCHEMA = {
           "ownFundsAmount",
           "adminFileNumber",
           "budgetModFileNumber",
+          "expenseBudgetApp",
           "status",
           "linkedNewGrantIndex",
           "linkedExistingGrantId",
@@ -444,7 +458,9 @@ export async function analyzePdfWithGemini(params: {
               `- GRANT_ID="${g.id}" | Título="${g.title}" | Organismo="${g.grantingBody}" | Concedido=${g.totalAmount}€ | Disponible=${g.availableAmount}€ | Resolución=${g.resolutionDate.slice(
                 0,
                 10
-              )} | Justificación=${g.justificationDeadline.slice(0, 10)} | Estado=${g.status}`
+              )} | Justificación=${g.justificationDeadline.slice(0, 10)} | Estado=${g.status} | AplicIngresos="${
+                g.revenueBudgetApp || ""
+              }"`
           )
           .join("\n")
       : "(No hay subvenciones abiertas todavía en la base de datos)";
@@ -461,7 +477,7 @@ export async function analyzePdfWithGemini(params: {
                 p.ownFundsAmount
               }€ | ExpAdmin="${p.adminFileNumber}" | ExpModPres="${
                 p.budgetModFileNumber
-              }" | Estado=${p.status} | ContratoAdjudicado=${
+              }" | AplicGastos="${p.expenseBudgetApp || ""}" | Estado=${p.status} | ContratoAdjudicado=${
                 p.contractAwarded
                   ? `SÍ (${p.contractorName || "contratista"} · ${p.awardAmount ?? p.totalBudget}€ · ${p.awardResolutionNumber || ""})`
                   : "NO"
@@ -684,6 +700,11 @@ ${projectsCatalogText}`;
         resolutionDate,
         justificationDeadline,
         status,
+        revenueBudgetApp: (
+          String(g.revenueBudgetApp || "").trim() ||
+          matchedGrant?.revenueBudgetApp ||
+          ""
+        ).slice(0, 12),
         notes: String(g.notes || "").trim(),
       };
     })
@@ -821,6 +842,11 @@ ${projectsCatalogText}`;
         ownFundsAmount,
         adminFileNumber,
         budgetModFileNumber,
+        expenseBudgetApp: (
+          String(p.expenseBudgetApp || "").trim() ||
+          matchedProject?.expenseBudgetApp ||
+          ""
+        ).slice(0, 12),
         status,
         linkedNewGrantIndex,
         linkedExistingGrantId,

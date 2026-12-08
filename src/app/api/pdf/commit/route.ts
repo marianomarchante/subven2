@@ -283,6 +283,8 @@ export async function POST(request: NextRequest) {
         const status: GrantStatusType = VALID_GRANT_STATUSES.includes(g.status)
           ? g.status
           : "CONCEDIDA";
+        const revenueBudgetApp =
+          String(g.revenueBudgetApp || "").trim().slice(0, 12) || null;
 
         if (g.operation === "UPDATE" && g.existingGrantId) {
           const updated = await tx.grant.update({
@@ -294,6 +296,7 @@ export async function POST(request: NextRequest) {
               resolutionDate: resDate,
               justificationDeadline: justDate,
               status,
+              revenueBudgetApp,
             },
           });
 
@@ -317,6 +320,7 @@ export async function POST(request: NextRequest) {
               resolutionDate: resDate,
               justificationDeadline: justDate,
               status,
+              revenueBudgetApp,
               displayOrder: nextOrder++,
             },
           });
@@ -360,6 +364,8 @@ export async function POST(request: NextRequest) {
           : "PLANIFICADO";
         const adminFileNumber = (p.adminFileNumber || "").trim() || "PENDIENTE";
         const budgetModFileNumber = (p.budgetModFileNumber || "").trim() || "PENDIENTE";
+        const expenseBudgetApp =
+          String(p.expenseBudgetApp || "").trim().slice(0, 12) || null;
         const totalBudget = roundCurrency(p.totalBudget);
         const ownFundsAmount = roundCurrency(p.ownFundsAmount);
 
@@ -441,6 +447,7 @@ export async function POST(request: NextRequest) {
               ownFundsAmount,
               adminFileNumber,
               budgetModFileNumber,
+              expenseBudgetApp,
               status,
               contractAwarded,
               contractorName,
@@ -492,6 +499,7 @@ export async function POST(request: NextRequest) {
               ownFundsAmount,
               adminFileNumber,
               budgetModFileNumber,
+              expenseBudgetApp,
               status,
               contractAwarded,
               contractorName,

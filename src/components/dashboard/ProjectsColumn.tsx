@@ -12,6 +12,7 @@ import {
   FileText,
   Filter,
   FolderKanban,
+  Hash,
   Landmark,
   NotebookPen,
   Paperclip,
@@ -291,6 +292,19 @@ export function ProjectsColumn({
                       {project.budgetModFileNumber}
                     </strong>
                   </div>
+
+                  {project.expenseBudgetApp && (
+                    <div
+                      className="inline-flex items-center gap-1.5 rounded-md border border-violet-200/80 bg-violet-50/75 px-2.5 py-1 text-xs"
+                      title="Aplicación Presupuestaria de Gastos"
+                    >
+                      <Hash className="h-3.5 w-3.5 text-violet-700 shrink-0" />
+                      <span className="text-[11px] text-violet-700">Aplic. Gastos:</span>
+                      <strong className="font-mono text-xs text-violet-950">
+                        {project.expenseBudgetApp}
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Fila 4: Desglose de Financiación (Subvenciones Vinculadas + Fondos Propios) */}

@@ -43,7 +43,8 @@ export function CommandSearchModal({
         !normalized ||
         g.title.toLowerCase().includes(normalized) ||
         g.grantingBody.toLowerCase().includes(normalized) ||
-        g.status.toLowerCase().includes(normalized)
+        g.status.toLowerCase().includes(normalized) ||
+        (g.revenueBudgetApp ?? "").toLowerCase().includes(normalized)
     );
   }, [grants, normalized, tab]);
 
@@ -54,7 +55,8 @@ export function CommandSearchModal({
         !normalized ||
         p.name.toLowerCase().includes(normalized) ||
         p.adminFileNumber.toLowerCase().includes(normalized) ||
-        p.budgetModFileNumber.toLowerCase().includes(normalized)
+        p.budgetModFileNumber.toLowerCase().includes(normalized) ||
+        (p.expenseBudgetApp ?? "").toLowerCase().includes(normalized)
     );
   }, [projects, normalized, tab]);
 

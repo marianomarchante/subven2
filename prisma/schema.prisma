@@ -28,6 +28,7 @@ model Grant {
   resolutionDate        DateTime
   justificationDeadline DateTime
   status                GrantStatus    @default(CONCEDIDA)
+  revenueBudgetApp      String?        @db.VarChar(12)
   displayOrder          Int            @default(0)
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
@@ -49,6 +50,7 @@ model Project {
   ownFundsAmount      Decimal           @default(0) @db.Decimal(14, 2)
   adminFileNumber       String
   budgetModFileNumber   String
+  expenseBudgetApp      String?           @db.VarChar(12)
   status                ProjectStatus     @default(PLANIFICADO)
   contractAwarded       Boolean           @default(false)
   contractorName        String?

@@ -8,6 +8,7 @@ import {
   Coins,
   FileSpreadsheet,
   FileText,
+  Hash,
   Plus,
   Sparkles,
   Trash2,
@@ -55,6 +56,7 @@ export function ProjectModal({
   const [ownFundsAmount, setOwnFundsAmount] = React.useState("0");
   const [adminFileNumber, setAdminFileNumber] = React.useState("");
   const [budgetModFileNumber, setBudgetModFileNumber] = React.useState("");
+  const [expenseBudgetApp, setExpenseBudgetApp] = React.useState("");
   const [status, setStatus] = React.useState<ProjectStatusType>("PLANIFICADO");
   const [contractAwarded, setContractAwarded] = React.useState(false);
   const [contractorName, setContractorName] = React.useState("");
@@ -79,6 +81,7 @@ export function ProjectModal({
       setOwnFundsAmount(String(initialProject.ownFundsAmount));
       setAdminFileNumber(initialProject.adminFileNumber);
       setBudgetModFileNumber(initialProject.budgetModFileNumber);
+      setExpenseBudgetApp(initialProject.expenseBudgetApp ?? "");
       setStatus(initialProject.status);
       setContractAwarded(Boolean(initialProject.contractAwarded));
       setContractorName(initialProject.contractorName ?? "");
@@ -105,6 +108,7 @@ export function ProjectModal({
       setOwnFundsAmount("0");
       setAdminFileNumber("");
       setBudgetModFileNumber("");
+      setExpenseBudgetApp("");
       setStatus("PLANIFICADO");
       setContractAwarded(false);
       setContractorName("");
@@ -257,6 +261,7 @@ export function ProjectModal({
         ownFundsAmount: parsedOwnFunds,
         adminFileNumber: adminFileNumber.trim(),
         budgetModFileNumber: budgetModFileNumber.trim(),
+        expenseBudgetApp: expenseBudgetApp.trim().slice(0, 12) || null,
         status,
         contractAwarded,
         contractorName: contractAwarded ? contractorName.trim() || null : null,
@@ -342,8 +347,8 @@ export function ProjectModal({
           />
         </div>
 
-        {/* Trazabilidad de Expedientes Obligatorios */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+        {/* Trazabilidad de Expedientes y Aplicación Presupuestaria de Gastos */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
           <div className="space-y-1">
             <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
               <FileText className="h-3.5 w-3.5 text-slate-600" />
@@ -361,7 +366,7 @@ export function ProjectModal({
           <div className="space-y-1">
             <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
               <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
-              Nº Exp. Modificación Presupuestaria *
+              Nº Exp. Mod. Presupuestaria *
             </label>
             <Input
               value={budgetModFileNumber}
@@ -369,6 +374,25 @@ export function ProjectModal({
               placeholder="Ej: MC-2025/00019-INT"
               className="font-mono text-xs"
               required
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <label className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-700">
+                <Hash className="h-3.5 w-3.5 text-slate-600" />
+                Aplic. Presup. Gastos
+              </label>
+              <span className="font-mono text-[10px] text-slate-400">
+                {expenseBudgetApp.length}/12
+              </span>
+            </div>
+            <Input
+              value={expenseBudgetApp}
+              onChange={(e) => setExpenseBudgetApp(e.target.value.slice(0, 12))}
+              maxLength={12}
+              placeholder="Ej: 342.62200"
+              className="font-mono text-xs"
             />
           </div>
         </div>

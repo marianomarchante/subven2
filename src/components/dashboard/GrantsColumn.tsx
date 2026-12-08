@@ -25,6 +25,7 @@ import {
   FileText,
   FilterX,
   GripVertical,
+  Hash,
   Landmark,
   NotebookPen,
   Trash2,
@@ -118,11 +119,22 @@ function SortableGrantCard({
         </button>
 
         <div className="min-w-0 flex-1 space-y-2">
-          {/* Cabecera de tarjeta: Estado + Acciones CRUD */}
+          {/* Cabecera de tarjeta: Estado + Aplic. Ingresos + Acciones CRUD */}
           <div className="flex items-center justify-between gap-2">
-            <Badge variant={statusMeta.variant} className="text-[10px]">
-              {statusMeta.label}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={statusMeta.variant} className="text-[10px]">
+                {statusMeta.label}
+              </Badge>
+              {grant.revenueBudgetApp && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-900"
+                  title="Aplicación Presupuestaria de Ingresos"
+                >
+                  <Hash className="h-2.5 w-2.5 text-indigo-600" />
+                  Ing: {grant.revenueBudgetApp}
+                </span>
+              )}
+            </div>
 
             <div
               className="flex items-center gap-0.5"

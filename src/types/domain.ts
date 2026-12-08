@@ -29,6 +29,7 @@ export interface GrantDTO {
   resolutionDate: string;
   justificationDeadline: string;
   status: GrantStatusType;
+  revenueBudgetApp: string | null;
   displayOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +57,7 @@ export interface ProjectDTO {
   isBudgetBalanced: boolean;
   adminFileNumber: string;
   budgetModFileNumber: string;
+  expenseBudgetApp: string | null;
   status: ProjectStatusType;
   contractAwarded: boolean;
   contractorName: string | null;
@@ -92,6 +94,7 @@ export interface UpsertGrantInput {
   resolutionDate: string;
   justificationDeadline: string;
   status: GrantStatusType;
+  revenueBudgetApp?: string | null;
 }
 
 export interface ProjectGrantAssignmentInput {
@@ -107,6 +110,7 @@ export interface UpsertProjectInput {
   ownFundsAmount: number;
   adminFileNumber: string;
   budgetModFileNumber: string;
+  expenseBudgetApp?: string | null;
   status: ProjectStatusType;
   contractAwarded?: boolean;
   contractorName?: string | null;
@@ -133,6 +137,7 @@ export interface ExtractedGrantDraft {
   resolutionDate: string;
   justificationDeadline: string;
   status: GrantStatusType;
+  revenueBudgetApp: string;
   notes: string;
 }
 
@@ -149,6 +154,7 @@ export interface ExtractedProjectDraft {
   ownFundsAmount: number;
   adminFileNumber: string;
   budgetModFileNumber: string;
+  expenseBudgetApp: string;
   status: ProjectStatusType;
   linkedNewGrantIndex: number | null;
   linkedExistingGrantId: string | null;

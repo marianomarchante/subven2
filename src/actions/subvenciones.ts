@@ -124,6 +124,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         resolutionDate: g.resolutionDate.toISOString(),
         justificationDeadline: g.justificationDeadline.toISOString(),
         status: g.status as GrantStatusType,
+        revenueBudgetApp: g.revenueBudgetApp,
         displayOrder: g.displayOrder,
         createdAt: g.createdAt.toISOString(),
         updatedAt: g.updatedAt.toISOString(),
@@ -168,6 +169,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         isBudgetBalanced,
         adminFileNumber: p.adminFileNumber,
         budgetModFileNumber: p.budgetModFileNumber,
+        expenseBudgetApp: p.expenseBudgetApp,
         status: p.status as ProjectStatusType,
         contractAwarded: p.contractAwarded,
         contractorName: p.contractorName,
@@ -248,6 +250,16 @@ export async function upsertGrantAction(
       };
     }
 
+    const rawRevenueApp = (input.revenueBudgetApp ?? "").trim();
+    if (rawRevenueApp.length > 12) {
+      return {
+        success: false,
+        error:
+          "La Aplicación Presupuestaria de Ingresos no puede superar los 12 caracteres.",
+      };
+    }
+    const revenueBudgetApp = rawRevenueApp || null;
+
     if (input.id) {
       // Validar que el nuevo importe total no sea inferior a lo ya comprometido en proyectos
       const existingAllocations = await prisma.projectGrant.aggregate({
@@ -279,6 +291,7 @@ export async function upsertGrantAction(
           resolutionDate,
           justificationDeadline,
           status: input.status,
+          revenueBudgetApp,
         },
       });
 
@@ -298,6 +311,7 @@ export async function upsertGrantAction(
           resolutionDate,
           justificationDeadline,
           status: input.status,
+          revenueBudgetApp,
           displayOrder: nextOrder,
         },
       });
@@ -513,6 +527,16 @@ export async function upsertProjectAction(
       }
     }
 
+    const rawExpenseApp = (input.expenseBudgetApp ?? "").trim();
+    if (rawExpenseApp.length > 12) {
+      return {
+        success: false,
+        error:
+          "La Aplicación Presupuestaria de Gastos no puede superar los 12 caracteres.",
+      };
+    }
+    const expenseBudgetApp = rawExpenseApp || null;
+
     const contractAwarded = Boolean(input.contractAwarded);
     const contractorName = contractAwarded
       ? input.contractorName?.trim() || null
@@ -550,6 +574,7 @@ export async function upsertProjectAction(
             ownFundsAmount,
             adminFileNumber,
             budgetModFileNumber,
+            expenseBudgetApp,
             status: input.status,
             contractAwarded,
             contractorName,
@@ -574,6 +599,7 @@ export async function upsertProjectAction(
             ownFundsAmount,
             adminFileNumber,
             budgetModFileNumber,
+            expenseBudgetApp,
             status: input.status,
             contractAwarded,
             contractorName,

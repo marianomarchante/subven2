@@ -224,7 +224,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         !q ||
         g.title.toLowerCase().includes(q) ||
         g.grantingBody.toLowerCase().includes(q) ||
-        g.status.toLowerCase().includes(q);
+        g.status.toLowerCase().includes(q) ||
+        (g.revenueBudgetApp ?? "").toLowerCase().includes(q);
       return matchesStatus && matchesQuery;
     });
   }, [grants, grantSearch, grantStatusFilter]);
@@ -240,7 +241,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.adminFileNumber.toLowerCase().includes(q) ||
-        p.budgetModFileNumber.toLowerCase().includes(q);
+        p.budgetModFileNumber.toLowerCase().includes(q) ||
+        (p.expenseBudgetApp ?? "").toLowerCase().includes(q);
       return matchesGrant && matchesQuery;
     });
   }, [projects, selectedGrantId, projectSearch]);
@@ -306,6 +308,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                 input.justificationDeadline
               ).toISOString(),
               status: input.status,
+              revenueBudgetApp: input.revenueBudgetApp?.trim().slice(0, 12) || null,
               updatedAt: nowIso,
             }
           : g
@@ -322,6 +325,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         resolutionDate: new Date(input.resolutionDate).toISOString(),
         justificationDeadline: new Date(input.justificationDeadline).toISOString(),
         status: input.status,
+        revenueBudgetApp: input.revenueBudgetApp?.trim().slice(0, 12) || null,
         displayOrder: grants.length,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -402,6 +406,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       isBudgetBalanced: true,
       adminFileNumber: input.adminFileNumber,
       budgetModFileNumber: input.budgetModFileNumber,
+      expenseBudgetApp: input.expenseBudgetApp?.trim().slice(0, 12) || null,
       status: input.status,
       contractAwarded: Boolean(input.contractAwarded),
       contractorName: input.contractAwarded ? input.contractorName ?? null : null,

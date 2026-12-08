@@ -151,6 +151,13 @@ function getGrantDiffs(
   if (existing.status !== draft.status) {
     diffs.push({ label: "Estado", before: existing.status, after: draft.status });
   }
+  if ((existing.revenueBudgetApp || "").trim() !== draft.revenueBudgetApp.trim()) {
+    diffs.push({
+      label: "Aplic. Presup. Ingresos",
+      before: existing.revenueBudgetApp || "—",
+      after: draft.revenueBudgetApp || "—",
+    });
+  }
   return diffs;
 }
 
@@ -189,6 +196,13 @@ function getProjectDiffs(
       label: "Exp. Mod. Presupuestaria",
       before: existing.budgetModFileNumber,
       after: draft.budgetModFileNumber,
+    });
+  }
+  if ((existing.expenseBudgetApp || "").trim() !== draft.expenseBudgetApp.trim()) {
+    diffs.push({
+      label: "Aplic. Presup. Gastos",
+      before: existing.expenseBudgetApp || "—",
+      after: draft.expenseBudgetApp || "—",
     });
   }
   if (existing.status !== draft.status) {
@@ -380,6 +394,7 @@ export function PdfImportModal({
         resolutionDate: getTodayIso(),
         justificationDeadline: getNextYearIso(),
         status: "CONCEDIDA",
+        revenueBudgetApp: "",
         notes: "",
       },
     ]);
@@ -410,6 +425,7 @@ export function PdfImportModal({
         ownFundsAmount: 0,
         adminFileNumber: "PENDIENTE",
         budgetModFileNumber: "PENDIENTE",
+        expenseBudgetApp: "",
         status: "PLANIFICADO",
         linkedNewGrantIndex: grants.length > 0 ? 0 : null,
         linkedExistingGrantId: null,
@@ -1073,6 +1089,28 @@ export function PdfImportModal({
                           </div>
 
                           <div className="md:col-span-2">
+                            <div className="mb-1 flex items-center justify-between">
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Aplicación Presupuestaria de Ingresos (máx. 12 caract.)
+                              </label>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {g.revenueBudgetApp.length}/12
+                              </span>
+                            </div>
+                            <Input
+                              value={g.revenueBudgetApp}
+                              maxLength={12}
+                              onChange={(e) =>
+                                updateGrant(idx, {
+                                  revenueBudgetApp: e.target.value.slice(0, 12),
+                                })
+                              }
+                              placeholder="Ej: 761.00"
+                              className="font-mono text-xs"
+                            />
+                          </div>
+
+                          <div className="md:col-span-2">
                             <label className="mb-1 block text-[11px] font-medium text-slate-600">
                               Notas a añadir al expediente (se anexan sin borrar las anteriores)
                             </label>
@@ -1412,6 +1450,28 @@ export function PdfImportModal({
                                   budgetModFileNumber: e.target.value,
                                 })
                               }
+                            />
+                          </div>
+
+                          <div className="md:col-span-2">
+                            <div className="mb-1 flex items-center justify-between">
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Aplicación Presupuestaria de Gastos (máx. 12 caract.)
+                              </label>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {p.expenseBudgetApp.length}/12
+                              </span>
+                            </div>
+                            <Input
+                              value={p.expenseBudgetApp}
+                              maxLength={12}
+                              onChange={(e) =>
+                                updateProject(idx, {
+                                  expenseBudgetApp: e.target.value.slice(0, 12),
+                                })
+                              }
+                              placeholder="Ej: 342.62200"
+                              className="font-mono text-xs"
                             />
                           </div>
 
