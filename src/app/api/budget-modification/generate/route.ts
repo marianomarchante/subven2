@@ -14,6 +14,27 @@ import { deleteDocumentFile, saveDirectPdf } from "@/lib/uploads";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+const GENERATED_DOC_PREFIXES = [
+  "01_Providencia_Memoria_Alcaldia_",
+  "02_Informe_Secretaria_",
+  "03_Informe_Intervencion_",
+  "04_Resolucion_Alcaldia_Decreto_",
+];
+
+function isGeneratedBudgetModDoc(doc: {
+  originalName: string;
+  aiSummary: string | null;
+}): boolean {
+  const hasGeneratedPrefix = GENERATED_DOC_PREFIXES.some((prefix) =>
+    doc.originalName.startsWith(prefix)
+  );
+  const summary = doc.aiSummary || "";
+  const hasGeneratedSummary =
+    summary.includes("Expediente de modificación presupuestaria") &&
+    summary.includes("(Generación de crédito)");
+  return hasGeneratedPrefix && hasGeneratedSummary;
+}
+
 interface GenerateRequestBody {
   grantId: string;
   entityName?: string;
@@ -217,8 +238,11 @@ export async function POST(request: NextRequest) {
       base64?: string;
     }> = [];
 
+    let replacedCount = 0;
+    let previousStoredNamesToDelete: string[] = [];
+
     if (attachToExpediente) {
-      // Guardar los 4 PDFs en almacenamiento persistente antes de la transacción BD
+      // Guardar los 4 PDFs nuevos en almacenamiento persistente antes de la transacción BD
       const persistedFiles: Array<{
         meta: (typeof generatedPdfs)[number];
         storedName: string;
@@ -233,6 +257,39 @@ export async function POST(request: NextRequest) {
       }
 
       await prisma.$transaction(async (tx) => {
+        // 1. Eliminar previamente todos los documentos anteriores generados por la
+        // aplicación para este expediente de generación de crédito (manteniendo intactos
+        // los documentos subidos manualmente o importados por el usuario).
+        const candidateDocs = await tx.document.findMany({
+          where: {
+            OR: [
+              { grants: { some: { grantId } } },
+              ...(linkedProjectIds.length > 0
+                ? [{ projects: { some: { projectId: { in: linkedProjectIds } } } }]
+                : []),
+            ],
+          },
+          select: {
+            id: true,
+            originalName: true,
+            storedName: true,
+            aiSummary: true,
+          },
+        });
+
+        const previousGeneratedDocs = candidateDocs.filter(isGeneratedBudgetModDoc);
+        if (previousGeneratedDocs.length > 0) {
+          replacedCount = previousGeneratedDocs.length;
+          previousStoredNamesToDelete = previousGeneratedDocs.map(
+            (d) => d.storedName
+          );
+          await tx.document.deleteMany({
+            where: {
+              id: { in: previousGeneratedDocs.map((d) => d.id) },
+            },
+          });
+        }
+
         if (syncBackToRecords) {
           await tx.grant.update({
             where: { id: grantId },
@@ -307,6 +364,15 @@ export async function POST(request: NextRequest) {
           });
         }
       });
+
+      // Una vez confirmada la transacción en BD, borrar de disco los PDFs antiguos sustituidos
+      if (previousStoredNamesToDelete.length > 0) {
+        await Promise.all(
+          previousStoredNamesToDelete.map((storedName) =>
+            deleteDocumentFile(storedName)
+          )
+        );
+      }
     } else {
       if (syncBackToRecords) {
         await prisma.$transaction(async (tx) => {
@@ -360,6 +426,7 @@ export async function POST(request: NextRequest) {
       {
         success: true,
         expedienteNumber,
+        replacedCount,
         documents: responseDocuments,
         dashboardData,
       },

@@ -146,6 +146,7 @@ export function BudgetModModal({
   const [generatedDocs, setGeneratedDocs] = React.useState<GeneratedDocItem[] | null>(
     null
   );
+  const [replacedCount, setReplacedCount] = React.useState(0);
 
   // Cargar ajustes institucionales guardados en localStorage
   React.useEffect(() => {
@@ -246,6 +247,7 @@ export function BudgetModModal({
       wasOpenRef.current = false;
       setError(null);
       setGeneratedDocs(null);
+      setReplacedCount(0);
       return;
     }
     // Solo inicializar al abrir el modal (evita borrar la pantalla de resultados cuando
@@ -412,6 +414,7 @@ export function BudgetModModal({
       }
 
       setGeneratedDocs(data.documents as GeneratedDocItem[]);
+      setReplacedCount(Number(data.replacedCount) || 0);
       if (data.dashboardData) {
         onGenerated(data.dashboardData as DashboardInitialData, selectedGrantId);
       }
@@ -485,6 +488,8 @@ export function BudgetModModal({
                 <strong className="font-mono">{formatCurrency(totalExpenses)}</strong>.
                 {attachToExpediente &&
                   " Todos los documentos han quedado archivados automáticamente en la subvención y sus proyectos vinculados."}
+                {replacedCount > 0 &&
+                  ` Se han sustituido ${replacedCount} documento(s) de versiones anteriores para conservar únicamente esta última versión.`}
               </p>
             </div>
           </div>
@@ -1163,7 +1168,7 @@ export function BudgetModModal({
                 className="h-4 w-4 rounded border-slate-300"
               />
               <span>
-                Archivar los 4 PDFs en el expediente de la subvención y sus proyectos
+                Archivar los 4 PDFs en el expediente (sustituye automáticamente versiones anteriores generadas)
               </span>
             </label>
           </div>
