@@ -30,6 +30,7 @@ export interface ExistingProjectContext {
   budgetModFileNumber: string;
   status: ProjectStatusType;
   linkedGrantIds: string[];
+  documentNames?: string[];
 }
 
 export interface GeminiPdfExtractionOutput {
@@ -412,9 +413,15 @@ export async function analyzePdfWithGemini(params: {
           .slice(0, 60)
           .map(
             (p) =>
-              `- PROJECT_ID="${p.id}" | Nombre="${p.name}" | Presupuesto=${p.totalBudget}€ | FondosPropios=${p.ownFundsAmount}€ | ExpAdmin="${p.adminFileNumber}" | ExpModPres="${p.budgetModFileNumber}" | Estado=${p.status} | SubvencionesVinculadas=[${p.linkedGrantIds.join(
+              `- PROJECT_ID="${p.id}" | Nombre="${p.name}" | Descripción="${(
+                p.description || ""
+              ).slice(0, 180)}" | Presupuesto=${p.totalBudget}€ | FondosPropios=${
+                p.ownFundsAmount
+              }€ | ExpAdmin="${p.adminFileNumber}" | ExpModPres="${
+                p.budgetModFileNumber
+              }" | Estado=${p.status} | SubvencionesVinculadas=[${p.linkedGrantIds.join(
                 ", "
-              )}]`
+              )}] | DocumentosAdjuntos=[${(p.documentNames || []).join(" ; ")}]`
           )
           .join("\n")
       : "(No hay proyectos/expedientes abiertos todavía en la base de datos)";
@@ -438,10 +445,18 @@ REGLA CRÍTICA 2 — DETECCIÓN DE EXPEDIENTES YA ABIERTOS (CREATE vs UPDATE):
   * Marca action = "UPDATE" y pon su UUID exacto en existingGrantId.
   * Explica claramente en matchReason por qué coincide y qué campos cambian (o si solo aporta nueva documentación al expediente).
   * Conserva los valores actuales en los campos que el PDF NO modifique, y pon los nuevos valores solo en los campos que el PDF actualice (por ejemplo: nuevo plazo de justificación, importe reajustado, nuevo estado EN_EJECUCION / JUSTIFICADA / CERRADA).
-- Si el PDF se refiere a un PROYECTO / EXPEDIENTE YA ABIERTO (coincide por número de expediente administrativo, número de modificación presupuestaria, obra/actuación similar como piscina/saneamiento/pavimentación o referencia a la misma subvención):
+- Si el PDF se refiere a un PROYECTO / EXPEDIENTE YA ABIERTO (coincide por número de expediente administrativo, número de modificación presupuestaria o se trata de la MISMA obra física concreta):
   * Marca action = "UPDATE" y pon su UUID exacto en existingProjectId.
-  * Explica claramente en matchReason por qué coincide y qué campos propone actualizar (por ejemplo: pasa Exp. Administrativo de "PENDIENTE" al número real del decreto, añade Exp. Modificación Presupuestaria, ajusta presupuesto total o fondos propios, cambia estado a EN_CURSO o FINALIZADO).
+  * Explica claramente en matchReason por qué coincide y qué campos propone actualizar.
   * Conserva los datos actuales del expediente en los campos que este PDF no cambie (¡nunca sobrescribas un nº de expediente existente con "PENDIENTE"!).
+  * IMPORTANTE: Si el proyecto abierto era un registro provisional genérico creado desde una resolución de subvención que agrupaba varias obras en su título (ej. "Piscina Municipal y Mejora Red de Saneamiento") y este PDF es la Memoria Valorada de UNA de esas obras (ej. solo la Piscina), al actualizarlo AJUSTA también el campo name para reflejar únicamente esa obra concreta (ej. "Renovación de instalaciones en piscina municipal"), dejando libre la otra obra para crearse como proyecto independiente cuando llegue su memoria.
+
+REGLA CRÍTICA 3 — MÚLTIPLES PROYECTOS DISTINTOS BAJO LA MISMA SUBVENCIÓN (NO MEZCLAR OBRAS DISTINTAS):
+- Una misma subvención (por ejemplo, un Plan Provincial de Obras) frecuentemente financia 2 o más proyectos/obras físicas independientes, cada una con su propia Memoria Valorada y su propio presupuesto.
+- Revisa siempre la "Descripción" y los "DocumentosAdjuntos" de cada proyecto ya abierto en el catálogo:
+  * Si el nuevo PDF es una Memoria Valorada / Proyecto Técnico de una obra física DISTINTA a la que ya describe o documenta un proyecto abierto (por ejemplo: ya existe un proyecto con memoria de "Piscina municipal" y ahora llega una memoria de "Mejora red de saneamiento en Calle Cervantes"), NO marques action="UPDATE" sobre ese otro proyecto aunque ambos pertenezcan a la misma subvención o el título antiguo mencionara ambas palabras.
+  * En su lugar, marca action = "CREATE" (crear un PROYECTO NUEVO independiente) y vincúlalo a la MISMA subvención existente mediante linkedExistingGrantId.
+  * Si el presupuesto total del nuevo proyecto supera el importe "Disponible" (availableAmount) de la subvención existente, asigna en allocatedAmount como máximo el remanente disponible de esa subvención y pon la diferencia en ownFundsAmount (fondos propios) para que el proyecto cuadre al 100% sin exceder la subvención concedida.
 - Si NO coincide con ningún registro abierto, marca action = "CREATE" y deja existingGrantId / existingProjectId vacío.
 
 REGLAS ADICIONALES DE EXTRACCIÓN:
@@ -661,12 +676,25 @@ ${projectsCatalogText}`;
       const parsedBudget = roundMoney(p.totalBudget);
       const totalBudget =
         parsedBudget > 0 ? parsedBudget : matchedProject?.totalBudget ?? 0;
-      const ownFundsAmount = roundMoney(p.ownFundsAmount);
+      let ownFundsAmount = roundMoney(p.ownFundsAmount);
       let allocatedAmount = roundMoney(p.allocatedAmount);
 
       if (linkedNewGrantIndex !== null || linkedExistingGrantId !== null) {
         if (allocatedAmount <= 0 && totalBudget > ownFundsAmount) {
           allocatedAmount = roundMoney(totalBudget - ownFundsAmount);
+        }
+        // Si es un proyecto NUEVO vinculado a una subvención existente, respetar su saldo disponible
+        if (!isUpdate && linkedExistingGrantId) {
+          const targetExistingGrant = existingGrantMap.get(linkedExistingGrantId);
+          if (
+            targetExistingGrant &&
+            allocatedAmount > targetExistingGrant.availableAmount
+          ) {
+            allocatedAmount = roundMoney(targetExistingGrant.availableAmount);
+            if (totalBudget > allocatedAmount) {
+              ownFundsAmount = roundMoney(totalBudget - allocatedAmount);
+            }
+          }
         }
       } else {
         allocatedAmount = 0;

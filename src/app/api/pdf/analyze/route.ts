@@ -71,7 +71,14 @@ export async function POST(request: NextRequest) {
         orderBy: [{ createdAt: "desc" }],
         include: {
           projectGrants: {
-            select: { grantId: true },
+            select: { grantId: true, allocatedAmount: true },
+          },
+          documents: {
+            include: {
+              document: {
+                select: { originalName: true },
+              },
+            },
           },
         },
       }),
@@ -105,6 +112,7 @@ export async function POST(request: NextRequest) {
       budgetModFileNumber: p.budgetModFileNumber,
       status: p.status as ProjectStatusType,
       linkedGrantIds: p.projectGrants.map((pg) => pg.grantId),
+      documentNames: p.documents.map((pd) => pd.document.originalName),
     }));
 
     // Ejecutar extracción y detección de expedientes abiertos con Google Gemini
