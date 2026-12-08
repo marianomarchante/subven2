@@ -5,6 +5,7 @@ import { getDashboardData } from "@/actions/subvenciones";
 import {
   BudgetModExpenseRow,
   BudgetModInput,
+  formatEur,
   generateBudgetModificationPdfs,
 } from "@/lib/budget-mod-pdf";
 import { DEFAULT_ORGANIZATION_NAME } from "@/lib/org-config";
@@ -29,6 +30,7 @@ interface GenerateRequestBody {
   grantTitle?: string;
   grantingBody?: string;
   revenueConceptCode: string;
+  revenueAmount?: number;
   financingType?: string;
   financingOrigin?: string;
   justification?: string;
@@ -111,7 +113,7 @@ export async function POST(request: NextRequest) {
 
     const grant = await prisma.grant.findUnique({
       where: { id: grantId },
-      select: { id: true, title: true, grantingBody: true },
+      select: { id: true, title: true, grantingBody: true, totalAmount: true },
     });
 
     if (!grant) {
@@ -121,13 +123,46 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const totalExpenses =
+      Math.round(
+        expenses.reduce((acc, row) => acc + row.amount, 0) * 100
+      ) / 100;
+    const rawRevenue =
+      body.revenueAmount !== undefined && body.revenueAmount !== null
+        ? Number(body.revenueAmount)
+        : Number(grant.totalAmount);
+    const totalRevenue =
+      Math.round((rawRevenue + Number.EPSILON) * 100) / 100;
+
+    if (!Number.isFinite(totalRevenue) || totalRevenue <= 0) {
+      return NextResponse.json(
+        {
+          error:
+            "El importe total de Ingresos debe ser mayor que 0 €. Revise y ajuste los datos de ingresos y gastos.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const difference = Math.round((totalRevenue - totalExpenses) * 100) / 100;
+    if (Math.abs(difference) >= 0.005) {
+      return NextResponse.json(
+        {
+          code: "UNBALANCED_TOTALS",
+          error: `El importe total de Ingresos (${formatEur(totalRevenue)}) no coincide con el total de Gastos (${formatEur(totalExpenses)}). Diferencia: ${formatEur(Math.abs(difference))}. Modifique los importes de ingresos y/o gastos antes de generar el expediente.`,
+          totalRevenue,
+          totalExpenses,
+          difference,
+        },
+        { status: 400 }
+      );
+    }
+
     const todayIso = new Date().toISOString().slice(0, 10);
     const pdfInput: BudgetModInput = {
       entityName:
         String(body.entityName || "").trim() || DEFAULT_ORGANIZATION_NAME,
-      entityAddressLine:
-        String(body.entityAddressLine || "").trim() ||
-        "Calle de la Paz, 1 · 13210 Villarta de San Juan (Ciudad Real) · CIF: P1309700A",
+      entityAddressLine: String(body.entityAddressLine || "").trim() || undefined,
       municipality:
         String(body.municipality || "").trim() || "Villarta de San Juan",
       sedeUrl: String(body.sedeUrl || "").trim() || undefined,
@@ -142,6 +177,7 @@ export async function POST(request: NextRequest) {
       grantTitle: String(body.grantTitle || "").trim() || grant.title,
       grantingBody: String(body.grantingBody || "").trim() || grant.grantingBody,
       revenueConceptCode,
+      revenueAmount: totalRevenue,
       financingType:
         String(body.financingType || "").trim() ||
         "Subvenciones de entidades públicas:",

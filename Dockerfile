@@ -13,7 +13,7 @@ RUN npm install && npx prisma generate
 # 2. Copiar código fuente y compilar producción
 COPY . .
 RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh
-RUN npm run build && cp -r .next/static .next/standalone/.next/static
+RUN npm run build && cp -r .next/static .next/standalone/.next/static && cp modeloDocumento.pdf .next/standalone/modeloDocumento.pdf
 
 ENV NODE_ENV=production
 ENV PORT=3000

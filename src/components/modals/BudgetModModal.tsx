@@ -124,6 +124,7 @@ export function BudgetModModal({
 
   // Datos de Ingreso (subvención) y Gastos (proyectos)
   const [revenueConceptCode, setRevenueConceptCode] = React.useState("");
+  const [revenueAmount, setRevenueAmount] = React.useState<number>(0);
   const [grantTitle, setGrantTitle] = React.useState("");
   const [financingType, setFinancingType] = React.useState(
     "Subvenciones de entidades públicas:"
@@ -185,6 +186,7 @@ export function BudgetModModal({
 
       if (!grant) {
         setRevenueConceptCode("");
+        setRevenueAmount(0);
         setGrantTitle("");
         setFinancingOrigin("");
         setExpedienteNumber("");
@@ -193,6 +195,7 @@ export function BudgetModModal({
       }
 
       setRevenueConceptCode(grant.revenueBudgetApp ?? "");
+      setRevenueAmount(Math.round((Number(grant.totalAmount) + Number.EPSILON) * 100) / 100);
       setGrantTitle(grant.title);
       setFinancingType("Subvenciones de entidades públicas:");
       setFinancingOrigin(`${grant.grantingBody} — ${grant.title}`);
@@ -252,6 +255,11 @@ export function BudgetModModal({
     }
   }, [open, initialGrantId, grants, populateFromGrant]);
 
+  const totalRevenue = React.useMemo(
+    () => Math.round(((Number(revenueAmount) || 0) + Number.EPSILON) * 100) / 100,
+    [revenueAmount]
+  );
+
   const totalExpenses = React.useMemo(
     () =>
       Math.round(
@@ -260,7 +268,15 @@ export function BudgetModModal({
     [expenses]
   );
 
-  // Detección de datos faltantes obligatorios antes de generar
+  const balanceDiff = React.useMemo(
+    () => Math.round((totalRevenue - totalExpenses) * 100) / 100,
+    [totalRevenue, totalExpenses]
+  );
+
+  const isBalanced =
+    totalRevenue > 0 && totalExpenses > 0 && Math.abs(balanceDiff) < 0.005;
+
+  // Detección de datos faltantes obligatorios y cuadre Ingresos = Gastos antes de generar
   const missingFields = React.useMemo(() => {
     const list: string[] = [];
     if (!selectedGrantId) list.push("Subvención de origen");
@@ -270,8 +286,16 @@ export function BudgetModModal({
     if (!revenueConceptCode.trim()) {
       list.push("Aplicación Presupuestaria de Ingresos (subvención)");
     }
+    if (totalRevenue <= 0) {
+      list.push("Importe total de Ingresos mayor que 0 €");
+    }
     if (expenses.length === 0 || totalExpenses <= 0) {
       list.push("Al menos una aplicación de Gasto con importe mayor que 0 €");
+    }
+    if (totalRevenue > 0 && totalExpenses > 0 && Math.abs(balanceDiff) >= 0.005) {
+      list.push(
+        `El total de Ingresos (${formatCurrency(totalRevenue)}) no coincide con el total de Gastos (${formatCurrency(totalExpenses)}). Diferencia: ${formatCurrency(Math.abs(balanceDiff))}`
+      );
     }
     expenses.forEach((row, idx) => {
       if (!row.description.trim()) {
@@ -294,8 +318,10 @@ export function BudgetModModal({
     selectedGrantId,
     expedienteNumber,
     revenueConceptCode,
+    totalRevenue,
     expenses,
     totalExpenses,
+    balanceDiff,
     providenciaDate,
     secretariaDate,
     intervencionDate,
@@ -356,6 +382,7 @@ export function BudgetModModal({
           resolucionDate,
           grantTitle: grantTitle.trim(),
           revenueConceptCode: revenueConceptCode.trim().slice(0, 12),
+          revenueAmount: totalRevenue,
           financingType: financingType.trim(),
           financingOrigin: financingOrigin.trim(),
           justification: justification.trim(),
@@ -549,13 +576,122 @@ export function BudgetModModal({
       ) : (
         /* Formulario previo con detección automática de datos faltantes */
         <div className="space-y-4">
-          {/* Aviso de datos faltantes vs completo */}
+          {/* Cuadre obligatorio Ingresos = Gastos */}
+          {!isBalanced ? (
+            <div className="rounded-xl border-2 border-rose-300 bg-rose-50/90 p-3.5 text-xs text-rose-950 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="h-4.5 w-4.5 shrink-0 text-rose-600 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <p className="font-bold text-rose-900">
+                    Descuadre entre Ingresos y Gastos — Modifique los importes antes de generar el expediente
+                  </p>
+                  <p className="text-[11px] text-rose-800 leading-relaxed">
+                    En una modificación presupuestaria por generación de crédito, el{" "}
+                    <strong>importe total de Ingresos</strong> debe coincidir exactamente con el{" "}
+                    <strong>importe total de Gastos</strong>. Revise y modifique los datos de ingresos (apartado 1) y/o gastos (apartado 2) hasta cuadrarlos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-rose-200 bg-white/90 p-2.5">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Total Ingresos
+                  </p>
+                  <p className="font-mono text-sm font-bold text-slate-900">
+                    {formatCurrency(totalRevenue)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Total Gastos
+                  </p>
+                  <p className="font-mono text-sm font-bold text-slate-900">
+                    {formatCurrency(totalExpenses)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-rose-600">
+                    Diferencia (Ing. − Gas.)
+                  </p>
+                  <p className="font-mono text-sm font-bold text-rose-700">
+                    {balanceDiff > 0 ? "+" : ""}
+                    {formatCurrency(balanceDiff)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {totalExpenses > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRevenueAmount(totalExpenses)}
+                    className="h-7 border-rose-300 bg-white text-[11px] text-rose-900 hover:bg-rose-100"
+                  >
+                    Igualar Ingresos a Gastos ({formatCurrency(totalExpenses)})
+                  </Button>
+                )}
+                {expenses.length === 1 && totalRevenue > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => updateExpenseRow(0, { amount: totalRevenue })}
+                    className="h-7 border-rose-300 bg-white text-[11px] text-rose-900 hover:bg-rose-100"
+                  >
+                    Igualar Gasto a Ingresos ({formatCurrency(totalRevenue)})
+                  </Button>
+                )}
+                {expenses.length > 1 &&
+                  totalRevenue > 0 &&
+                  Math.round(
+                    ((expenses[expenses.length - 1]?.amount || 0) + balanceDiff) *
+                      100
+                  ) /
+                    100 >
+                    0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const lastIdx = expenses.length - 1;
+                        const adjusted =
+                          Math.round(
+                            ((Number(expenses[lastIdx].amount) || 0) +
+                              balanceDiff) *
+                              100
+                          ) / 100;
+                        updateExpenseRow(lastIdx, { amount: adjusted });
+                      }}
+                      className="h-7 border-rose-300 bg-white text-[11px] text-rose-900 hover:bg-rose-100"
+                    >
+                      Ajustar última partida de gasto para cuadrar
+                    </Button>
+                  )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                Cuadre exacto: Ingresos = Gastos
+              </span>
+              <span className="font-mono font-bold text-emerald-900">
+                {formatCurrency(totalRevenue)}
+              </span>
+            </div>
+          )}
+
+          {/* Aviso de otros datos faltantes vs completo */}
           {missingFields.length > 0 ? (
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
               <AlertTriangle className="h-4.5 w-4.5 shrink-0 text-amber-600 mt-0.5" />
               <div>
                 <p className="font-bold">
-                  Faltan {missingFields.length} dato(s) requerido(s) antes de generar el expediente:
+                  Revise los {missingFields.length} requisito(s) pendiente(s) antes de generar el expediente:
                 </p>
                 <ul className="mt-1 list-disc pl-4 space-y-0.5 text-[11px] text-amber-900">
                   {missingFields.map((item, i) => (
@@ -568,21 +704,27 @@ export function BudgetModModal({
             <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
               <span className="font-medium">
-                Todos los datos obligatorios están completos. Listo para generar los 4 PDFs del expediente.
+                Todos los datos obligatorios están completos y cuadrados. Listo para generar los 4 PDFs con el formato oficial de modeloDocumento.pdf.
               </span>
             </div>
           )}
 
           {/* 1. Selección de Subvención y Datos del Expediente */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          <div
+            className={`rounded-xl border p-3.5 space-y-3 ${
+              !isBalanced
+                ? "border-rose-300 bg-rose-50/30"
+                : "border-slate-200 bg-slate-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-800">
                 <Landmark className="h-3.5 w-3.5 text-slate-600" />
                 1. Subvención (Ingresos) y Numeración del Expediente
               </h3>
               {selectedGrantObj && (
                 <Badge variant="info" className="font-mono text-[10px]">
-                  Concedido: {formatCurrency(selectedGrantObj.totalAmount)}
+                  Concedido en subvención: {formatCurrency(selectedGrantObj.totalAmount)}
                 </Badge>
               )}
             </div>
@@ -661,6 +803,36 @@ export function BudgetModModal({
               </div>
 
               <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    Importe Total de Ingresos (€) *
+                  </label>
+                  {!isBalanced && (
+                    <span className="text-[10px] font-semibold text-rose-600">
+                      Debe igualar Gastos ({formatCurrency(totalExpenses)})
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={revenueAmount}
+                  onChange={(e) =>
+                    setRevenueAmount(
+                      Math.round(((Number(e.target.value) || 0) + Number.EPSILON) * 100) /
+                        100
+                    )
+                  }
+                  className={`font-mono text-xs font-bold ${
+                    !isBalanced || totalRevenue <= 0
+                      ? "border-rose-400 bg-rose-50/50 text-rose-900"
+                      : "bg-white text-slate-900"
+                  }`}
+                />
+              </div>
+
+              <div className="md:col-span-2">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                   Descripción del concepto de Ingreso *
                 </label>
@@ -674,15 +846,27 @@ export function BudgetModModal({
           </div>
 
           {/* 2. Altas en Aplicaciones de Gastos (Proyectos vinculados) */}
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+          <div
+            className={`rounded-xl border p-3.5 space-y-2.5 ${
+              !isBalanced
+                ? "border-rose-300 bg-rose-50/20"
+                : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-800">
                 <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
                 2. Altas en Aplicaciones de Gastos (Proyectos vinculados)
               </h3>
               <div className="flex items-center gap-2">
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-900">
-                  Total: {formatCurrency(totalExpenses)}
+                <span
+                  className={`rounded-md px-2 py-0.5 font-mono text-xs font-bold ${
+                    !isBalanced
+                      ? "bg-rose-100 text-rose-900 border border-rose-300"
+                      : "bg-emerald-100 text-emerald-900 border border-emerald-200"
+                  }`}
+                >
+                  Total Gastos: {formatCurrency(totalExpenses)}
                 </span>
                 <Button
                   type="button"
@@ -768,7 +952,11 @@ export function BudgetModModal({
                           amount: Number(e.target.value) || 0,
                         })
                       }
-                      className="h-8 bg-white font-mono text-xs"
+                      className={`h-8 font-mono text-xs ${
+                        !isBalanced || (Number(row.amount) || 0) <= 0
+                          ? "border-rose-300 bg-rose-50/40"
+                          : "bg-white"
+                      }`}
                     />
                   </div>
                   <div className="sm:col-span-1 flex justify-end">
@@ -887,15 +1075,15 @@ export function BudgetModModal({
                 </div>
               </div>
 
-              <div className="md:col-span-2">
-                <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                  Cabecera (dirección, C.P., teléfono, CIF)
-                </label>
-                <Input
-                  value={entityAddressLine}
-                  onChange={(e) => setEntityAddressLine(e.target.value)}
-                  className="h-8 bg-white text-xs"
-                />
+              <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                <span className="font-semibold text-slate-800">
+                  Formato oficial aplicado automáticamente:
+                </span>{" "}
+                Todos los PDFs utilizan la plantilla corporativa{" "}
+                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">
+                  modeloDocumento.pdf
+                </code>{" "}
+                (escudo, cabecera y pie de página del Ayuntamiento de Villarta de San Juan).
               </div>
 
               <div>

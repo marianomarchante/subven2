@@ -1,4 +1,13 @@
-import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "pdf-lib";
+import fs from "fs";
+import path from "path";
+import {
+  PDFDocument,
+  PDFEmbeddedPage,
+  PDFFont,
+  PDFPage,
+  StandardFonts,
+  rgb,
+} from "pdf-lib";
 
 export interface BudgetModExpenseRow {
   projectId?: string | null;
@@ -9,7 +18,7 @@ export interface BudgetModExpenseRow {
 
 export interface BudgetModInput {
   entityName: string;
-  entityAddressLine: string;
+  entityAddressLine?: string;
   municipality: string;
   sedeUrl?: string;
   expedienteNumber: string;
@@ -22,6 +31,7 @@ export interface BudgetModInput {
   grantTitle: string;
   grantingBody: string;
   revenueConceptCode: string; // max 12 chars
+  revenueAmount: number;
   financingType: string;
   financingOrigin: string;
   justification: string;
@@ -37,20 +47,26 @@ export interface GeneratedProcedurePdf {
   buffer: Buffer;
 }
 
-const A4_WIDTH = 595.28;
-const A4_HEIGHT = 841.89;
-const MARGIN_X = 50;
-const MARGIN_TOP = 54;
-const MARGIN_BOTTOM = 54;
-const CONTENT_WIDTH = A4_WIDTH - MARGIN_X * 2;
+// Métricas exactas de modeloDocumento.pdf (A4: 595.30 x 841.89 pt, márgenes 2,5 cm = 70.9 pt)
+// Línea superior cabecera en y = 737.29 (x = 70.9 .. 524.45)
+// Línea inferior pie en y = 59.14 (x = 70.9 .. 524.45)
+const PAGE_WIDTH = 595.3;
+const PAGE_HEIGHT = 841.89;
+const MARGIN_LEFT = 70.9;
+const MARGIN_RIGHT_X = 524.45;
+const CONTENT_WIDTH = MARGIN_RIGHT_X - MARGIN_LEFT; // 453.55 pt
+const BODY_TOP_FIRST_PAGE = 714;
+const BODY_TOP_CONT_PAGE = 704;
+const BODY_BOTTOM_LIMIT = 84;
 
-const NAVY = rgb(0.106, 0.212, 0.365); // #1b365d
-const BURGUNDY = rgb(0.545, 0.149, 0.208); // #8b2635
-const TEXT_DARK = rgb(0.11, 0.13, 0.16);
-const TEXT_MUTED = rgb(0.38, 0.42, 0.48);
-const BORDER_LIGHT = rgb(0.8, 0.83, 0.88);
-const SUBHEADER_BG = rgb(0.94, 0.96, 0.98);
-const TOTAL_BG = rgb(0.96, 0.97, 0.99);
+// Paleta sobria oficial acorde con modeloDocumento.pdf
+const INK_BLACK = rgb(0.08, 0.08, 0.09);
+const INK_HEADING = rgb(0.11, 0.14, 0.19);
+const INK_MUTED = rgb(0.36, 0.39, 0.44);
+const TABLE_HEADER_BG = rgb(0.15, 0.19, 0.25);
+const SUBHEADER_BG = rgb(0.93, 0.94, 0.96);
+const TOTAL_BG = rgb(0.95, 0.96, 0.98);
+const BORDER_COLOR = rgb(0.68, 0.71, 0.76);
 const WHITE = rgb(1, 1, 1);
 
 const SPANISH_MONTHS = [
@@ -67,6 +83,30 @@ const SPANISH_MONTHS = [
   "noviembre",
   "diciembre",
 ];
+
+let cachedTemplateBytes: Uint8Array | null = null;
+
+function loadTemplatePdfBytes(): Uint8Array {
+  if (cachedTemplateBytes) return cachedTemplateBytes;
+
+  const candidates = [
+    path.join(process.cwd(), "modeloDocumento.pdf"),
+    path.resolve(process.cwd(), "..", "modeloDocumento.pdf"),
+    path.resolve(process.cwd(), "..", "..", "modeloDocumento.pdf"),
+    "/app/modeloDocumento.pdf",
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      cachedTemplateBytes = new Uint8Array(fs.readFileSync(candidate));
+      return cachedTemplateBytes;
+    }
+  }
+
+  throw new Error(
+    "No se ha encontrado la plantilla oficial 'modeloDocumento.pdf' en la carpeta raíz de la aplicación."
+  );
+}
 
 function sanitizeWinAnsi(raw: string): string {
   return (raw || "")
@@ -100,12 +140,14 @@ export function formatEur(amount: number): string {
 }
 
 function safeSlug(raw: string): string {
-  return (raw || "EXP")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^A-Za-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 40) || "EXP";
+  return (
+    (raw || "EXP")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40) || "EXP"
+  );
 }
 
 function wrapText(
@@ -124,7 +166,9 @@ function wrapText(
       lines.push("");
       continue;
     }
-    const words = trimmed.split(/\s+/);
+    // Mantener unidos importes con su símbolo € para no dejar "€" huérfano al inicio de línea
+    const protectedPara = trimmed.replace(/(\d)\s+(€[.,;:)]?)/g, "$1\u00A0$2");
+    const words = protectedPara.split(/[ \t]+/).map((w) => w.replace(/\u00A0/g, " "));
     let current = "";
 
     for (const word of words) {
@@ -133,7 +177,6 @@ function wrapText(
         current = candidate;
       } else {
         if (current) lines.push(current);
-        // Si una sola palabra supera maxWidth, trocearla
         if (font.widthOfTextAtSize(word, fontSize) > maxWidth) {
           let chunk = "";
           for (const ch of word) {
@@ -155,8 +198,9 @@ function wrapText(
   return lines;
 }
 
-class InstitutionalPdfBuilder {
+class OfficialTemplatePdfBuilder {
   private doc!: PDFDocument;
+  private templatePage!: PDFEmbeddedPage;
   private fontRegular!: PDFFont;
   private fontBold!: PDFFont;
   private fontItalic!: PDFFont;
@@ -171,6 +215,9 @@ class InstitutionalPdfBuilder {
 
   async init(): Promise<void> {
     this.doc = await PDFDocument.create();
+    const templateBytes = loadTemplatePdfBytes();
+    const [embedded] = await this.doc.embedPdf(templateBytes, [0]);
+    this.templatePage = embedded;
     this.fontRegular = await this.doc.embedFont(StandardFonts.Helvetica);
     this.fontBold = await this.doc.embedFont(StandardFonts.HelveticaBold);
     this.fontItalic = await this.doc.embedFont(StandardFonts.HelveticaOblique);
@@ -178,132 +225,84 @@ class InstitutionalPdfBuilder {
   }
 
   private addPage(isFirst: boolean): void {
-    const page = this.doc.addPage([A4_WIDTH, A4_HEIGHT]);
+    const page = this.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    // Estampar la plantilla oficial (escudo, cabecera, líneas y pie de modeloDocumento.pdf)
+    page.drawPage(this.templatePage, {
+      x: 0,
+      y: 0,
+      width: PAGE_WIDTH,
+      height: PAGE_HEIGHT,
+    });
+
     this.pages.push(page);
     this.currentPage = page;
 
     if (!isFirst) {
-      const headerY = A4_HEIGHT - 34;
+      // Referencia discreta del expediente debajo de la línea de cabecera de la plantilla
       page.drawText(this.runningHeader, {
-        x: MARGIN_X,
-        y: headerY,
-        size: 8,
-        font: this.fontBold,
-        color: TEXT_MUTED,
+        x: MARGIN_LEFT,
+        y: 722,
+        size: 7.5,
+        font: this.fontItalic,
+        color: INK_MUTED,
       });
-      page.drawLine({
-        start: { x: MARGIN_X, y: headerY - 6 },
-        end: { x: A4_WIDTH - MARGIN_X, y: headerY - 6 },
-        thickness: 0.75,
-        color: BURGUNDY,
-      });
-      this.y = headerY - 24;
+      this.y = BODY_TOP_CONT_PAGE;
     } else {
-      this.y = A4_HEIGHT - MARGIN_TOP;
+      this.y = BODY_TOP_FIRST_PAGE;
     }
   }
 
   private ensureSpace(neededHeight: number): void {
-    if (this.y - neededHeight < MARGIN_BOTTOM) {
+    if (this.y - neededHeight < BODY_BOTTOM_LIMIT) {
       this.addPage(false);
     }
   }
 
-  drawLetterhead(entityName: string, addressLine: string): void {
-    const topY = this.y;
-    const entityClean = sanitizeWinAnsi(entityName.toUpperCase());
-    const addrClean = sanitizeWinAnsi(addressLine);
-
-    // Línea superior azul marino
-    this.currentPage.drawLine({
-      start: { x: MARGIN_X, y: topY },
-      end: { x: A4_WIDTH - MARGIN_X, y: topY },
-      thickness: 2.2,
-      color: NAVY,
-    });
-
-    const entitySize = 12.5;
-    const entityWidth = this.fontBold.widthOfTextAtSize(entityClean, entitySize);
-    this.currentPage.drawText(entityClean, {
-      x: (A4_WIDTH - entityWidth) / 2,
-      y: topY - 19,
-      size: entitySize,
-      font: this.fontBold,
-      color: TEXT_DARK,
-    });
-
-    const addrSize = 8.5;
-    const addrLines = wrapText(addrClean, this.fontRegular, addrSize, CONTENT_WIDTH - 20);
-    let cursorY = topY - 33;
-    for (const line of addrLines) {
-      const w = this.fontRegular.widthOfTextAtSize(line, addrSize);
-      this.currentPage.drawText(line, {
-        x: (A4_WIDTH - w) / 2,
-        y: cursorY,
-        size: addrSize,
-        font: this.fontRegular,
-        color: TEXT_MUTED,
-      });
-      cursorY -= 11;
-    }
-
-    // Línea inferior burdeos
-    const bottomLineY = cursorY - 2;
-    this.currentPage.drawLine({
-      start: { x: MARGIN_X, y: bottomLineY },
-      end: { x: A4_WIDTH - MARGIN_X, y: bottomLineY },
-      thickness: 1.5,
-      color: BURGUNDY,
-    });
-
-    this.y = bottomLineY - 22;
-  }
-
   drawMainTitle(title: string): void {
-    const size = 14;
+    const size = 12.5;
     const lines = wrapText(title, this.fontBold, size, CONTENT_WIDTH);
-    this.ensureSpace(lines.length * 18 + 10);
+    this.ensureSpace(lines.length * 16 + 10);
     for (const line of lines) {
       const w = this.fontBold.widthOfTextAtSize(line, size);
       this.currentPage.drawText(line, {
-        x: (A4_WIDTH - w) / 2,
+        x: MARGIN_LEFT + (CONTENT_WIDTH - w) / 2,
         y: this.y,
         size,
         font: this.fontBold,
-        color: NAVY,
+        color: INK_HEADING,
       });
-      this.y -= 18;
+      this.y -= 16;
     }
     this.y -= 6;
   }
 
   drawCenteredHeading(title: string): void {
-    const size = 11.5;
+    const size = 11;
     const clean = sanitizeWinAnsi(title);
-    this.ensureSpace(22);
+    this.ensureSpace(20);
     const w = this.fontBold.widthOfTextAtSize(clean, size);
     this.currentPage.drawText(clean, {
-      x: (A4_WIDTH - w) / 2,
+      x: MARGIN_LEFT + (CONTENT_WIDTH - w) / 2,
       y: this.y,
       size,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
-    this.y -= 18;
+    this.y -= 16;
   }
 
   drawSubHeading(title: string): void {
-    const size = 10.5;
+    const size = 10;
     const clean = sanitizeWinAnsi(title);
-    this.ensureSpace(18);
+    this.ensureSpace(17);
     this.currentPage.drawText(clean, {
-      x: MARGIN_X,
+      x: MARGIN_LEFT,
       y: this.y,
       size,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
-    this.y -= 15;
+    this.y -= 14;
   }
 
   drawParagraph(
@@ -316,9 +315,9 @@ class InstitutionalPdfBuilder {
       indent?: number;
     }
   ): void {
-    const fontSize = options?.fontSize ?? 9.8;
+    const fontSize = options?.fontSize ?? 9.5;
     const lineHeight = fontSize * 1.42;
-    const spaceAfter = options?.spaceAfter ?? 7;
+    const spaceAfter = options?.spaceAfter ?? 6.5;
     const indent = options?.indent ?? 0;
     const maxWidth = CONTENT_WIDTH - indent;
 
@@ -327,36 +326,36 @@ class InstitutionalPdfBuilder {
       const rest = sanitizeWinAnsi(text);
       const fullText = `${prefix} ${rest}`;
       const lines = wrapText(fullText, this.fontRegular, fontSize, maxWidth);
-      const prefixWidth = this.fontBold.widthOfTextAtSize(`${prefix} `, fontSize);
+      const prefixWidth = this.fontBold.widthOfTextAtSize(prefix, fontSize) + 4;
 
       for (let i = 0; i < lines.length; i++) {
         this.ensureSpace(lineHeight);
         const line = lines[i];
         if (i === 0 && line.startsWith(prefix)) {
           this.currentPage.drawText(prefix, {
-            x: MARGIN_X + indent,
+            x: MARGIN_LEFT + indent,
             y: this.y,
             size: fontSize,
             font: this.fontBold,
-            color: TEXT_DARK,
+            color: INK_BLACK,
           });
           const remainder = line.slice(prefix.length).trimStart();
           if (remainder) {
             this.currentPage.drawText(remainder, {
-              x: MARGIN_X + indent + prefixWidth,
+              x: MARGIN_LEFT + indent + prefixWidth,
               y: this.y,
               size: fontSize,
               font: options.italic ? this.fontItalic : this.fontRegular,
-              color: TEXT_DARK,
+              color: INK_BLACK,
             });
           }
         } else {
           this.currentPage.drawText(line, {
-            x: MARGIN_X + indent,
+            x: MARGIN_LEFT + indent,
             y: this.y,
             size: fontSize,
             font: options.italic ? this.fontItalic : this.fontRegular,
-            color: TEXT_DARK,
+            color: INK_BLACK,
           });
         }
         this.y -= lineHeight;
@@ -371,11 +370,11 @@ class InstitutionalPdfBuilder {
       this.ensureSpace(lineHeight);
       if (line) {
         this.currentPage.drawText(line, {
-          x: MARGIN_X + indent,
+          x: MARGIN_LEFT + indent,
           y: this.y,
           size: fontSize,
           font,
-          color: TEXT_DARK,
+          color: INK_BLACK,
         });
       }
       this.y -= lineHeight;
@@ -383,56 +382,64 @@ class InstitutionalPdfBuilder {
     this.y -= spaceAfter;
   }
 
-  drawBullet(text: string, fontSize = 9.5): void {
+  drawBullet(text: string, fontSize = 9.2): void {
     const lineHeight = fontSize * 1.4;
-    const bulletIndent = 14;
-    const lines = wrapText(text, this.fontRegular, fontSize, CONTENT_WIDTH - bulletIndent);
+    const bulletIndent = 13;
+    const lines = wrapText(
+      text,
+      this.fontRegular,
+      fontSize,
+      CONTENT_WIDTH - bulletIndent
+    );
     for (let i = 0; i < lines.length; i++) {
       this.ensureSpace(lineHeight);
       if (i === 0) {
         this.currentPage.drawText("•", {
-          x: MARGIN_X + 4,
+          x: MARGIN_LEFT + 3,
           y: this.y,
           size: fontSize,
           font: this.fontBold,
-          color: BURGUNDY,
+          color: INK_HEADING,
         });
       }
       this.currentPage.drawText(lines[i], {
-        x: MARGIN_X + bulletIndent,
+        x: MARGIN_LEFT + bulletIndent,
         y: this.y,
         size: fontSize,
         font: this.fontRegular,
-        color: TEXT_DARK,
+        color: INK_BLACK,
       });
       this.y -= lineHeight;
     }
-    this.y -= 3.5;
+    this.y -= 3;
   }
 
   drawGenerationTable(params: {
     expenses: BudgetModExpenseRow[];
-    totalAmount: number;
+    totalExpenses: number;
+    totalRevenue: number;
     revenueConceptCode: string;
     revenueDescription: string;
   }): void {
-    // 6 columnas:
-    // Gastos: Descripción (142), Aplicación (58), Importe (68)  -> 268
-    // Ingresos: Importe (68), Concepto (56), Descripción (103.28) -> 227.28
-    const colWidths = [142, 58, 68, 68, 56, CONTENT_WIDTH - 392];
-    const colX: number[] = [MARGIN_X];
+    // 6 columnas ajustadas exactamente al ancho útil de modeloDocumento.pdf (453.55 pt):
+    // Gastos (240 pt): Descripción (122), Aplicación (54), Importe (64)
+    // Ingresos (213.55 pt): Importe (64), Concepto (52), Descripción (97.55)
+    const colWidths = [122, 54, 64, 64, 52, CONTENT_WIDTH - 356];
+    const colX: number[] = [MARGIN_LEFT];
     for (let i = 0; i < colWidths.length - 1; i++) {
       colX.push(colX[i] + colWidths[i]);
     }
     const gastosWidth = colWidths[0] + colWidths[1] + colWidths[2];
     const ingresosWidth = colWidths[3] + colWidths[4] + colWidths[5];
 
-    const cellFontSize = 8.2;
-    const cellLineHeight = 10.5;
-    const padX = 4;
-    const padY = 5;
+    const cellFontSize = 7.7;
+    const cellLineHeight = 9.8;
+    const padX = 3.5;
+    const padY = 4.5;
 
-    const totalFormatted = formatEur(params.totalAmount);
+    const totalExpFormatted = formatEur(params.totalExpenses);
+    const totalRevFormatted = formatEur(params.totalRevenue);
+
     const revConceptLines = wrapText(
       params.revenueConceptCode || "-",
       this.fontBold,
@@ -446,7 +453,7 @@ class InstitutionalPdfBuilder {
       colWidths[5] - padX * 2
     );
     const revAmtLines = wrapText(
-      totalFormatted,
+      totalRevFormatted,
       this.fontBold,
       cellFontSize,
       colWidths[3] - padX * 2
@@ -489,31 +496,31 @@ class InstitutionalPdfBuilder {
       sumExpHeights = minRightHeight;
     }
 
-    const headerBannerH = 20;
-    const groupHeaderH = 18;
-    const colHeaderH = 18;
-    const totalRowH = 22;
+    const headerBannerH = 19;
+    const groupHeaderH = 17;
+    const colHeaderH = 17;
+    const totalRowH = 20;
     const fullTableHeight =
       headerBannerH + groupHeaderH + colHeaderH + sumExpHeights + totalRowH;
 
-    this.ensureSpace(fullTableHeight + 12);
+    this.ensureSpace(fullTableHeight + 10);
 
     let topY = this.y;
 
     // 1. Banner superior "Generación de crédito"
     this.currentPage.drawRectangle({
-      x: MARGIN_X,
+      x: MARGIN_LEFT,
       y: topY - headerBannerH,
       width: CONTENT_WIDTH,
       height: headerBannerH,
-      color: NAVY,
+      color: TABLE_HEADER_BG,
     });
     const bannerTitle = "Generación de crédito";
-    const btW = this.fontBold.widthOfTextAtSize(bannerTitle, 9.5);
+    const btW = this.fontBold.widthOfTextAtSize(bannerTitle, 9);
     this.currentPage.drawText(bannerTitle, {
-      x: MARGIN_X + (CONTENT_WIDTH - btW) / 2,
-      y: topY - 13.5,
-      size: 9.5,
+      x: MARGIN_LEFT + (CONTENT_WIDTH - btW) / 2,
+      y: topY - 13,
+      size: 9,
       font: this.fontBold,
       color: WHITE,
     });
@@ -521,33 +528,33 @@ class InstitutionalPdfBuilder {
 
     // 2. Cabecera de grupos
     this.currentPage.drawRectangle({
-      x: MARGIN_X,
+      x: MARGIN_LEFT,
       y: topY - groupHeaderH,
       width: CONTENT_WIDTH,
       height: groupHeaderH,
       color: SUBHEADER_BG,
-      borderColor: BORDER_LIGHT,
+      borderColor: BORDER_COLOR,
       borderWidth: 0.6,
     });
     this.currentPage.drawText("Altas en aplicaciones de Gastos", {
-      x: MARGIN_X + padX,
-      y: topY - 12,
-      size: 8.5,
+      x: MARGIN_LEFT + padX,
+      y: topY - 11.5,
+      size: 8,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
     this.currentPage.drawText("Altas en concepto de Ingresos", {
-      x: MARGIN_X + gastosWidth + padX,
-      y: topY - 12,
-      size: 8.5,
+      x: MARGIN_LEFT + gastosWidth + padX,
+      y: topY - 11.5,
+      size: 8,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
     this.currentPage.drawLine({
-      start: { x: MARGIN_X + gastosWidth, y: topY },
-      end: { x: MARGIN_X + gastosWidth, y: topY - groupHeaderH },
-      thickness: 0.8,
-      color: BORDER_LIGHT,
+      start: { x: MARGIN_LEFT + gastosWidth, y: topY },
+      end: { x: MARGIN_LEFT + gastosWidth, y: topY - groupHeaderH },
+      thickness: 0.75,
+      color: BORDER_COLOR,
     });
     topY -= groupHeaderH;
 
@@ -561,19 +568,19 @@ class InstitutionalPdfBuilder {
       "Descripción",
     ];
     this.currentPage.drawRectangle({
-      x: MARGIN_X,
+      x: MARGIN_LEFT,
       y: topY - colHeaderH,
       width: CONTENT_WIDTH,
       height: colHeaderH,
       color: WHITE,
-      borderColor: BORDER_LIGHT,
+      borderColor: BORDER_COLOR,
       borderWidth: 0.6,
     });
     for (let i = 0; i < colLabels.length; i++) {
       const label = colLabels[i];
       const isRight = i === 2 || i === 3;
       const isCenter = i === 1 || i === 4;
-      const w = this.fontBold.widthOfTextAtSize(label, 8.2);
+      const w = this.fontBold.widthOfTextAtSize(label, 7.8);
       const tx = isRight
         ? colX[i] + colWidths[i] - w - padX
         : isCenter
@@ -581,17 +588,17 @@ class InstitutionalPdfBuilder {
         : colX[i] + padX;
       this.currentPage.drawText(label, {
         x: tx,
-        y: topY - 12,
-        size: 8.2,
+        y: topY - 11.5,
+        size: 7.8,
         font: this.fontBold,
-        color: TEXT_DARK,
+        color: INK_BLACK,
       });
       if (i > 0) {
         this.currentPage.drawLine({
           start: { x: colX[i], y: topY },
           end: { x: colX[i], y: topY - colHeaderH },
           thickness: 0.6,
-          color: BORDER_LIGHT,
+          color: BORDER_COLOR,
         });
       }
     }
@@ -601,31 +608,28 @@ class InstitutionalPdfBuilder {
     const bodyTopY = topY;
     const bodyBottomY = bodyTopY - sumExpHeights;
 
-    // Contenedor derecho combinado (Ingresos)
     this.currentPage.drawRectangle({
-      x: MARGIN_X + gastosWidth,
+      x: MARGIN_LEFT + gastosWidth,
       y: bodyBottomY,
       width: ingresosWidth,
       height: sumExpHeights,
       color: WHITE,
-      borderColor: BORDER_LIGHT,
+      borderColor: BORDER_COLOR,
       borderWidth: 0.6,
     });
-    // Líneas verticales internas de Ingresos
     this.currentPage.drawLine({
       start: { x: colX[4], y: bodyTopY },
       end: { x: colX[4], y: bodyBottomY },
       thickness: 0.6,
-      color: BORDER_LIGHT,
+      color: BORDER_COLOR,
     });
     this.currentPage.drawLine({
       start: { x: colX[5], y: bodyTopY },
       end: { x: colX[5], y: bodyBottomY },
       thickness: 0.6,
-      color: BORDER_LIGHT,
+      color: BORDER_COLOR,
     });
 
-    // Texto centrado verticalmente en Ingresos
     const drawCenteredBlock = (
       lines: string[],
       colIdx: number,
@@ -647,7 +651,7 @@ class InstitutionalPdfBuilder {
           y: ly,
           size: cellFontSize,
           font,
-          color: TEXT_DARK,
+          color: INK_BLACK,
         });
         ly -= cellLineHeight;
       }
@@ -657,29 +661,28 @@ class InstitutionalPdfBuilder {
     drawCenteredBlock(revConceptLines, 4, "center", this.fontBold);
     drawCenteredBlock(revDescLines, 5, "left", this.fontBold);
 
-    // Filas de Gastos (izquierda)
     let rowY = bodyTopY;
     for (const meta of expRowMetas) {
       this.currentPage.drawRectangle({
-        x: MARGIN_X,
+        x: MARGIN_LEFT,
         y: rowY - meta.height,
         width: gastosWidth,
         height: meta.height,
         color: WHITE,
-        borderColor: BORDER_LIGHT,
+        borderColor: BORDER_COLOR,
         borderWidth: 0.6,
       });
       this.currentPage.drawLine({
         start: { x: colX[1], y: rowY },
         end: { x: colX[1], y: rowY - meta.height },
         thickness: 0.6,
-        color: BORDER_LIGHT,
+        color: BORDER_COLOR,
       });
       this.currentPage.drawLine({
         start: { x: colX[2], y: rowY },
         end: { x: colX[2], y: rowY - meta.height },
         thickness: 0.6,
-        color: BORDER_LIGHT,
+        color: BORDER_COLOR,
       });
 
       let ty = rowY - padY - cellFontSize;
@@ -689,7 +692,7 @@ class InstitutionalPdfBuilder {
           y: ty,
           size: cellFontSize,
           font: this.fontRegular,
-          color: TEXT_DARK,
+          color: INK_BLACK,
         });
         ty -= cellLineHeight;
       }
@@ -702,7 +705,7 @@ class InstitutionalPdfBuilder {
           y: ay,
           size: cellFontSize,
           font: this.fontRegular,
-          color: TEXT_DARK,
+          color: INK_BLACK,
         });
         ay -= cellLineHeight;
       }
@@ -715,7 +718,7 @@ class InstitutionalPdfBuilder {
           y: my,
           size: cellFontSize,
           font: this.fontRegular,
-          color: TEXT_DARK,
+          color: INK_BLACK,
         });
         my -= cellLineHeight;
       }
@@ -726,12 +729,12 @@ class InstitutionalPdfBuilder {
     // 5. Fila TOTAL GASTOS / TOTAL INGRESOS
     const totalTopY = bodyBottomY;
     this.currentPage.drawRectangle({
-      x: MARGIN_X,
+      x: MARGIN_LEFT,
       y: totalTopY - totalRowH,
       width: CONTENT_WIDTH,
       height: totalRowH,
       color: TOTAL_BG,
-      borderColor: BORDER_LIGHT,
+      borderColor: BORDER_COLOR,
       borderWidth: 0.6,
     });
     for (let i = 1; i < colX.length; i++) {
@@ -739,58 +742,64 @@ class InstitutionalPdfBuilder {
         start: { x: colX[i], y: totalTopY },
         end: { x: colX[i], y: totalTopY - totalRowH },
         thickness: 0.6,
-        color: BORDER_LIGHT,
+        color: BORDER_COLOR,
       });
     }
 
-    const totalTextY = totalTopY - 14;
+    const totalTextY = totalTopY - 13;
+    const totalSize = 7.9;
     this.currentPage.drawText("TOTAL GASTOS", {
       x: colX[0] + padX,
       y: totalTextY,
-      size: 8.5,
+      size: totalSize,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
-    const totW = this.fontBold.widthOfTextAtSize(totalFormatted, 8.5);
-    this.currentPage.drawText(totalFormatted, {
-      x: colX[2] + colWidths[2] - totW - padX,
+    const totExpW = this.fontBold.widthOfTextAtSize(totalExpFormatted, totalSize);
+    this.currentPage.drawText(totalExpFormatted, {
+      x: colX[2] + colWidths[2] - totExpW - padX,
       y: totalTextY,
-      size: 8.5,
+      size: totalSize,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
-    this.currentPage.drawText(totalFormatted, {
-      x: colX[3] + colWidths[3] - totW - padX,
+    const totRevW = this.fontBold.widthOfTextAtSize(totalRevFormatted, totalSize);
+    this.currentPage.drawText(totalRevFormatted, {
+      x: colX[3] + colWidths[3] - totRevW - padX,
       y: totalTextY,
-      size: 8.5,
+      size: totalSize,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
     this.currentPage.drawText("TOTAL INGRESOS", {
       x: colX[5] + padX,
       y: totalTextY,
-      size: 8.5,
+      size: totalSize,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
 
-    this.y = totalTopY - totalRowH - 14;
+    this.y = totalTopY - totalRowH - 12;
   }
 
-  drawSignatureBlock(municipality: string, isoDate: string, sedeUrl?: string): void {
-    this.ensureSpace(44);
+  drawSignatureBlock(
+    municipality: string,
+    isoDate: string,
+    sedeUrl?: string
+  ): void {
+    this.ensureSpace(40);
     this.y -= 8;
 
     const line1 = "DOCUMENTO FIRMADO ELECTRÓNICAMENTE";
-    const w1 = this.fontBold.widthOfTextAtSize(line1, 8.8);
+    const w1 = this.fontBold.widthOfTextAtSize(line1, 8.5);
     this.currentPage.drawText(line1, {
-      x: (A4_WIDTH - w1) / 2,
+      x: MARGIN_LEFT + (CONTENT_WIDTH - w1) / 2,
       y: this.y,
-      size: 8.8,
+      size: 8.5,
       font: this.fontBold,
-      color: NAVY,
+      color: INK_HEADING,
     });
-    this.y -= 13;
+    this.y -= 12;
 
     const formattedDate = formatLongSpanishDate(isoDate);
     const parts = [`En ${municipality}, a ${formattedDate}`];
@@ -798,36 +807,30 @@ class InstitutionalPdfBuilder {
       parts.push(`Sede electrónica: ${sedeUrl.trim()}`);
     }
     const line2 = sanitizeWinAnsi(parts.join(" · "));
-    const w2 = this.fontRegular.widthOfTextAtSize(line2, 8.2);
+    const w2 = this.fontRegular.widthOfTextAtSize(line2, 8);
     this.currentPage.drawText(line2, {
-      x: (A4_WIDTH - w2) / 2,
+      x: MARGIN_LEFT + (CONTENT_WIDTH - w2) / 2,
       y: this.y,
-      size: 8.2,
+      size: 8,
       font: this.fontRegular,
-      color: TEXT_MUTED,
+      color: INK_MUTED,
     });
-    this.y -= 14;
+    this.y -= 12;
   }
 
   async finalize(): Promise<Buffer> {
     const totalPages = this.pages.length;
     for (let i = 0; i < totalPages; i++) {
       const page = this.pages[i];
-      const footerY = 30;
-      page.drawLine({
-        start: { x: MARGIN_X, y: footerY + 11 },
-        end: { x: A4_WIDTH - MARGIN_X, y: footerY + 11 },
-        thickness: 0.5,
-        color: BORDER_LIGHT,
-      });
+      // Numeración discreta justo encima de la línea inferior de modeloDocumento.pdf (y = 59.14)
       const label = `Página ${i + 1} de ${totalPages}`;
-      const w = this.fontRegular.widthOfTextAtSize(label, 8);
+      const w = this.fontRegular.widthOfTextAtSize(label, 7.5);
       page.drawText(label, {
-        x: (A4_WIDTH - w) / 2,
-        y: footerY,
-        size: 8,
+        x: MARGIN_RIGHT_X - w,
+        y: 65,
+        size: 7.5,
         font: this.fontRegular,
-        color: TEXT_MUTED,
+        color: INK_MUTED,
       });
     }
 
@@ -839,20 +842,32 @@ class InstitutionalPdfBuilder {
 export async function generateBudgetModificationPdfs(
   input: BudgetModInput
 ): Promise<GeneratedProcedurePdf[]> {
-  const totalAmount =
+  const totalExpenses =
     Math.round(
       input.expenses.reduce((acc, r) => acc + Number(r.amount || 0), 0) * 100
     ) / 100;
+  const totalRevenue =
+    Math.round((Number(input.revenueAmount) + Number.EPSILON) * 100) / 100;
+
+  if (
+    totalExpenses <= 0 ||
+    totalRevenue <= 0 ||
+    Math.abs(totalRevenue - totalExpenses) >= 0.005
+  ) {
+    throw new Error(
+      `El importe total de Ingresos (${formatEur(totalRevenue)}) debe coincidir exactamente con el importe total de Gastos (${formatEur(totalExpenses)}).`
+    );
+  }
+
   const expSlug = safeSlug(input.expedienteNumber);
-  const runningHeader = `EXPEDIENTE ${input.expedienteNumber}: GENERACIÓN DE CRÉDITO PRESUPUESTARIO`;
+  const runningHeader = `Expediente ${input.expedienteNumber} — Modificación presupuestaria: Generación de crédito`;
   const provDateLong = formatLongSpanishDate(input.providenciaDate);
 
   // ===========================================================================
   // DOCUMENTO 1: PROVIDENCIA DE ALCALDÍA Y MEMORIA DE ALCALDÍA
   // ===========================================================================
-  const pdf1 = new InstitutionalPdfBuilder(runningHeader);
+  const pdf1 = new OfficialTemplatePdfBuilder(runningHeader);
   await pdf1.init();
-  pdf1.drawLetterhead(input.entityName, input.entityAddressLine);
   pdf1.drawMainTitle("1. PROVIDENCIA DE ALCALDÍA");
   pdf1.drawParagraph(
     `Vistas las resoluciones de otorgamiento de subvención y documentos justificativos del compromiso firme de aportación (${input.grantTitle}) que constan en la presente memoria como documentos adjuntos.`,
@@ -884,7 +899,8 @@ export async function generateBudgetModificationPdfs(
   );
   pdf1.drawGenerationTable({
     expenses: input.expenses,
-    totalAmount,
+    totalExpenses,
+    totalRevenue,
     revenueConceptCode: input.revenueConceptCode,
     revenueDescription: input.grantTitle,
   });
@@ -901,9 +917,8 @@ export async function generateBudgetModificationPdfs(
   // ===========================================================================
   // DOCUMENTO 2: INFORME DE SECRETARÍA
   // ===========================================================================
-  const pdf2 = new InstitutionalPdfBuilder(runningHeader);
+  const pdf2 = new OfficialTemplatePdfBuilder(runningHeader);
   await pdf2.init();
-  pdf2.drawLetterhead(input.entityName, input.entityAddressLine);
   pdf2.drawMainTitle("2. INFORME DE SECRETARÍA");
   pdf2.drawParagraph(
     `De acuerdo con lo ordenado por la Alcaldía mediante Providencia de fecha ${provDateLong} y en cumplimiento de lo establecido en el artículo 3.3.a) del Real Decreto 128/2018, de 16 de marzo, por el que se regula el Régimen Jurídico de los funcionarios de Administración Local con habilitación de carácter nacional, emito el siguiente,`,
@@ -971,7 +986,7 @@ export async function generateBudgetModificationPdfs(
   );
   pdf2.drawParagraph(
     "Posteriormente, se elaborará informe del cumplimiento del objetivo de estabilidad presupuestaria de conformidad con el artículo 16 del Reglamento de Desarrollo de la Ley 18/2001, de 12 de diciembre, de Estabilidad Presupuestaria, en su Aplicación a las Entidades Locales, aprobado por el Real Decreto 1463/2007, de 2 de noviembre. En cuanto a la evaluación presupuestaria deberá tenerse en cuenta que las entidades locales deberán someter la elaboración, aprobación y ejecución de los Presupuestos y demás actuaciones que afecten a los gastos o ingresos al principio de estabilidad presupuestaria, coherente con la normativa europea, entendido este como la situación de equilibrio o superávit estructural (artículos 3 y 11 de la Ley Orgánica 2/2012, de 27 de abril, de Estabilidad Presupuestaria y Sostenibilidad Financiera). Este informe se emitirá con carácter independiente y se incorporará a los previstos en el artículo 177.2 del Texto Refundido de la Ley Reguladora de las Haciendas Locales, aprobado por el Real Decreto Legislativo 2/2004, de 5 de marzo. A este respecto la Intervención Local elevará al Pleno un informe sobre el cumplimiento del objetivo de estabilidad de la propia Entidad Local y de sus organismos y entidades dependientes. El incumplimiento del objetivo de equilibrio o superávit conllevará Plan Económico Financiero, según establece el artículo 21 de la Ley Orgánica 2/2012, de 27 de abril, de Estabilidad Presupuestaria y Sostenibilidad Financiera.",
-    { indent: 14, fontSize: 9.4, spaceAfter: 6 }
+    { indent: 13, fontSize: 9.1, spaceAfter: 6 }
   );
   const obligado = input.mayorTitle === "la Alcaldesa" ? "obligada" : "obligado";
   pdf2.drawBullet(
@@ -987,9 +1002,8 @@ export async function generateBudgetModificationPdfs(
   // ===========================================================================
   // DOCUMENTO 3: INFORME DE INTERVENCIÓN
   // ===========================================================================
-  const pdf3 = new InstitutionalPdfBuilder(runningHeader);
+  const pdf3 = new OfficialTemplatePdfBuilder(runningHeader);
   await pdf3.init();
-  pdf3.drawLetterhead(input.entityName, input.entityAddressLine);
   pdf3.drawMainTitle("3. INFORME DE INTERVENCIÓN");
   pdf3.drawParagraph(
     `De acuerdo con lo ordenado por la Alcaldía, mediante Providencia de fecha ${provDateLong} se solicitó informe de esta Intervención en relación con el expediente de modificación de créditos del Presupuesto en vigor, en la modalidad de generación de crédito por ingresos regulada en el artículo 181 del Texto Refundido de la Ley Reguladora de las Haciendas Locales, aprobado por el Real Decreto Legislativo 2/2004, de 5 de marzo, y los artículos 43 y siguientes del Real Decreto 500/1990, de 20 de abril.`
@@ -1000,7 +1014,7 @@ export async function generateBudgetModificationPdfs(
   );
   pdf3.drawCenteredHeading("INFORME");
   pdf3.drawParagraph(
-    `El expediente que se propone para su aprobación versa sobre una modificación del Presupuesto vigente mediante generación de crédito por nuevos ingresos por un importe total de ${formatEur(totalAmount)}.`,
+    `El expediente que se propone para su aprobación versa sobre una modificación del Presupuesto vigente mediante generación de crédito por nuevos ingresos por un importe total de ${formatEur(totalRevenue)}.`,
     { boldPrefix: "PRIMERO." }
   );
   pdf3.drawParagraph(
@@ -1038,7 +1052,8 @@ export async function generateBudgetModificationPdfs(
 
   pdf3.drawGenerationTable({
     expenses: input.expenses,
-    totalAmount,
+    totalExpenses,
+    totalRevenue,
     revenueConceptCode: input.revenueConceptCode,
     revenueDescription: input.grantTitle,
   });
@@ -1075,9 +1090,8 @@ export async function generateBudgetModificationPdfs(
   // ===========================================================================
   // DOCUMENTO 4: RESOLUCIÓN DE ALCALDÍA (DECRETO)
   // ===========================================================================
-  const pdf4 = new InstitutionalPdfBuilder(runningHeader);
+  const pdf4 = new OfficialTemplatePdfBuilder(runningHeader);
   await pdf4.init();
-  pdf4.drawLetterhead(input.entityName, input.entityAddressLine);
   const decreeSuffix = input.decreeNumber?.trim()
     ? ` (DECRETO N.º ${input.decreeNumber.trim()})`
     : " (DECRETO DE ALCALDÍA)";
@@ -1096,7 +1110,8 @@ export async function generateBudgetModificationPdfs(
   );
   pdf4.drawGenerationTable({
     expenses: input.expenses,
-    totalAmount,
+    totalExpenses,
+    totalRevenue,
     revenueConceptCode: input.revenueConceptCode,
     revenueDescription: input.grantTitle,
   });
