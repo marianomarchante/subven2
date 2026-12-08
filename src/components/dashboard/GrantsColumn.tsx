@@ -21,6 +21,10 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Building2,
   CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Edit3,
   FileText,
   FilterX,
@@ -59,6 +63,8 @@ const STATUS_BADGE_MAP: Record<
 interface SortableGrantCardProps {
   grant: GrantDTO;
   isSelected: boolean;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
   onSelect: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -68,6 +74,8 @@ interface SortableGrantCardProps {
 function SortableGrantCard({
   grant,
   isSelected,
+  isExpanded,
+  onToggleExpand,
   onSelect,
   onEdit,
   onDelete,
@@ -96,7 +104,9 @@ function SortableGrantCard({
       ref={setNodeRef}
       style={style}
       onClick={onSelect}
-      className={`group relative rounded-xl border p-3.5 transition-all cursor-pointer select-none ${
+      className={`group relative rounded-xl border transition-all cursor-pointer select-none ${
+        isExpanded ? "p-3.5" : "px-3 py-2.5"
+      } ${
         isDragging
           ? "pastel-card-selected shadow-xl opacity-95"
           : isSelected
@@ -111,153 +121,182 @@ function SortableGrantCard({
           {...attributes}
           {...listeners}
           onClick={(e) => e.stopPropagation()}
-          className="mt-0.5 cursor-grab active:cursor-grabbing rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none"
+          className="mt-0.5 cursor-grab active:cursor-grabbing rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none shrink-0"
           title="Arrastrar para reordenar prioridad de la subvención"
           aria-label="Reordenar subvención"
         >
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <div className="min-w-0 flex-1 space-y-2">
-          {/* Cabecera de tarjeta: Estado + Aplic. Ingresos + Acciones CRUD */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={statusMeta.variant} className="text-[10px]">
-                {statusMeta.label}
-              </Badge>
-              {grant.revenueBudgetApp && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-900"
-                  title="Aplicación Presupuestaria de Ingresos"
-                >
-                  <Hash className="h-2.5 w-2.5 text-indigo-600" />
-                  Ing: {grant.revenueBudgetApp}
-                </span>
-              )}
-            </div>
-
-            <div
-              className="flex items-center gap-0.5"
-              onClick={(e) => e.stopPropagation()}
+        <div className="min-w-0 flex-1">
+          {/* Fila Principal (siempre visible): Título + Botón Desplegar/Minimizar */}
+          <div className="flex items-start justify-between gap-2">
+            <h3
+              className={`text-xs font-bold leading-snug text-slate-800 ${
+                isExpanded ? "" : "line-clamp-2"
+              }`}
             >
-              <button
-                type="button"
-                onClick={onOpenNote}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                title="Ver/editar notas de esta subvención"
-              >
-                <NotebookPen className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onEdit}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                title="Editar subvención"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                title="Eliminar subvención"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Título y Administración Otorgante */}
-          <div>
-            <h3 className="text-xs font-bold leading-snug text-slate-800 line-clamp-2">
               {grant.title}
             </h3>
-            <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500 line-clamp-1">
-              <Building2 className="h-3 w-3 shrink-0 text-slate-400" />
-              <span className="truncate">{grant.grantingBody}</span>
-            </p>
-          </div>
 
-          {/* Importe Total y % Asignado a Proyectos */}
-          <div className="pastel-subtle-box rounded-lg border p-2.5 space-y-1.5">
-            <div className="flex items-baseline justify-between">
-              <span className="text-[11px] text-slate-500">Importe Concedido</span>
-              <span className="font-mono text-sm font-bold text-slate-800">
-                {formatCurrency(grant.totalAmount)}
-              </span>
-            </div>
-
-            <Progress value={grant.allocatedPercentage} />
-
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-medium text-slate-700">
-                Asignado:{" "}
-                <strong className="font-mono">{grant.allocatedPercentage}%</strong> (
-                {formatCurrency(grant.allocatedTotal)})
-              </span>
-              <span className="font-mono text-slate-500">
-                Disp: {formatCurrency(grant.availableAmount)}
-              </span>
-            </div>
-          </div>
-
-          {/* Fecha límite de justificación y nº proyectos */}
-          <div className="flex items-center justify-between pt-0.5 text-[11px]">
-            <div className="flex items-center gap-1 text-slate-600">
-              <CalendarClock
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  deadlineInfo.isExpired
-                    ? "text-rose-500"
-                    : deadlineInfo.isUrgent
-                    ? "text-amber-500"
-                    : "text-slate-400"
-                }`}
-              />
-              <span>
-                Justificación:{" "}
-                <strong
-                  className={
-                    deadlineInfo.isExpired
-                      ? "text-rose-700"
-                      : deadlineInfo.isUrgent
-                      ? "text-amber-700"
-                      : "text-slate-700"
-                  }
-                >
-                  {formatDate(grant.justificationDeadline)}
-                </strong>
-              </span>
-            </div>
-
-            <span className="pastel-accent-pill rounded-full border px-2 py-0.5 text-[10px] font-semibold">
-              {grant.allocations.length}{" "}
-              {grant.allocations.length === 1 ? "proyecto" : "proyectos"}
-            </span>
-          </div>
-
-          {/* Documentos PDF incorporados a la subvención */}
-          {grant.documents && grant.documents.length > 0 && (
-            <div
-              className="flex flex-wrap gap-1 border-t border-slate-100 pt-2"
-              onClick={(e) => e.stopPropagation()}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleExpand();
+              }}
+              aria-expanded={isExpanded}
+              className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+              title={isExpanded ? "Minimizar subvención" : "Desplegar detalles de la subvención"}
+              aria-label={isExpanded ? "Minimizar subvención" : "Desplegar subvención"}
             >
-              {grant.documents.map((doc) => (
-                <a
-                  key={doc.id}
-                  href={`/api/documents/${doc.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-200/80 bg-rose-50/70 px-2 py-0.5 text-[10px] font-medium text-rose-900 hover:bg-rose-100/80 transition-colors"
-                  title={
-                    doc.aiSummary
-                      ? `${doc.originalName} — ${doc.aiSummary}`
-                      : `Abrir PDF: ${doc.originalName}`
-                  }
+              {isExpanded ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+
+          {/* Contenido detallado (solo visible al desplegar) */}
+          {isExpanded && (
+            <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
+              {/* Estado + Aplic. Ingresos + Acciones CRUD */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={statusMeta.variant} className="text-[10px]">
+                    {statusMeta.label}
+                  </Badge>
+                  {grant.revenueBudgetApp && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-900"
+                      title="Aplicación Presupuestaria de Ingresos"
+                    >
+                      <Hash className="h-2.5 w-2.5 text-indigo-600" />
+                      Ing: {grant.revenueBudgetApp}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center gap-0.5"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <FileText className="h-3 w-3 shrink-0 text-rose-600" />
-                  <span className="truncate max-w-[180px]">{doc.originalName}</span>
-                </a>
-              ))}
+                  <button
+                    type="button"
+                    onClick={onOpenNote}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    title="Ver/editar notas de esta subvención"
+                  >
+                    <NotebookPen className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onEdit}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    title="Editar subvención"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDelete}
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    title="Eliminar subvención"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Administración Otorgante */}
+              <p className="flex items-center gap-1 text-[11px] text-slate-500 line-clamp-1">
+                <Building2 className="h-3 w-3 shrink-0 text-slate-400" />
+                <span className="truncate">{grant.grantingBody}</span>
+              </p>
+
+              {/* Importe Total y % Asignado a Proyectos */}
+              <div className="pastel-subtle-box rounded-lg border p-2.5 space-y-1.5">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[11px] text-slate-500">Importe Concedido</span>
+                  <span className="font-mono text-sm font-bold text-slate-800">
+                    {formatCurrency(grant.totalAmount)}
+                  </span>
+                </div>
+
+                <Progress value={grant.allocatedPercentage} />
+
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-slate-700">
+                    Asignado:{" "}
+                    <strong className="font-mono">{grant.allocatedPercentage}%</strong> (
+                    {formatCurrency(grant.allocatedTotal)})
+                  </span>
+                  <span className="font-mono text-slate-500">
+                    Disp: {formatCurrency(grant.availableAmount)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Fecha límite de justificación y nº proyectos */}
+              <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                <div className="flex items-center gap-1 text-slate-600">
+                  <CalendarClock
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      deadlineInfo.isExpired
+                        ? "text-rose-500"
+                        : deadlineInfo.isUrgent
+                        ? "text-amber-500"
+                        : "text-slate-400"
+                    }`}
+                  />
+                  <span>
+                    Justificación:{" "}
+                    <strong
+                      className={
+                        deadlineInfo.isExpired
+                          ? "text-rose-700"
+                          : deadlineInfo.isUrgent
+                          ? "text-amber-700"
+                          : "text-slate-700"
+                      }
+                    >
+                      {formatDate(grant.justificationDeadline)}
+                    </strong>
+                  </span>
+                </div>
+
+                <span className="pastel-accent-pill rounded-full border px-2 py-0.5 text-[10px] font-semibold">
+                  {grant.allocations.length}{" "}
+                  {grant.allocations.length === 1 ? "proyecto" : "proyectos"}
+                </span>
+              </div>
+
+              {/* Documentos PDF incorporados a la subvención */}
+              {grant.documents && grant.documents.length > 0 && (
+                <div
+                  className="flex flex-wrap gap-1 border-t border-slate-100 pt-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {grant.documents.map((doc) => (
+                    <a
+                      key={doc.id}
+                      href={`/api/documents/${doc.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-200/80 bg-rose-50/70 px-2 py-0.5 text-[10px] font-medium text-rose-900 hover:bg-rose-100/80 transition-colors"
+                      title={
+                        doc.aiSummary
+                          ? `${doc.originalName} — ${doc.aiSummary}`
+                          : `Abrir PDF: ${doc.originalName}`
+                      }
+                    >
+                      <FileText className="h-3 w-3 shrink-0 text-rose-600" />
+                      <span className="truncate max-w-[180px]">{doc.originalName}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -276,6 +315,28 @@ export function GrantsColumn({
   onOpenNoteForGrant,
   isReordering,
 }: GrantsColumnProps) {
+  const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
+
+  const toggleExpand = React.useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const allExpanded =
+    grants.length > 0 && grants.every((g) => expandedIds.has(g.id));
+
+  const handleToggleAll = () => {
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(grants.map((g) => g.id)));
+    }
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -326,6 +387,26 @@ export function GrantsColumn({
               <span className="text-[10px] font-medium text-slate-600 animate-pulse">
                 Guardando orden...
               </span>
+            )}
+            {grants.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleAll}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white/90 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+                title={allExpanded ? "Minimizar todas las subvenciones" : "Desplegar todas las subvenciones"}
+              >
+                {allExpanded ? (
+                  <>
+                    <ChevronsDownUp className="h-3 w-3" />
+                    Minimizar
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="h-3 w-3" />
+                    Desplegar
+                  </>
+                )}
+              </button>
             )}
             {selectedGrantId && (
               <button
@@ -385,6 +466,8 @@ export function GrantsColumn({
                   key={grant.id}
                   grant={grant}
                   isSelected={selectedGrantId === grant.id}
+                  isExpanded={expandedIds.has(grant.id)}
+                  onToggleExpand={() => toggleExpand(grant.id)}
                   onSelect={() =>
                     onSelectGrant(selectedGrantId === grant.id ? null : grant.id)
                   }

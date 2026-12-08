@@ -5,6 +5,10 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Coins,
   Download,
   Edit3,
@@ -59,6 +63,28 @@ export function ProjectsColumn({
   onOpenNoteForProject,
   onSelectGrantFilter,
 }: ProjectsColumnProps) {
+  const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
+
+  const toggleExpand = React.useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const allExpanded =
+    projects.length > 0 && projects.every((p) => expandedIds.has(p.id));
+
+  const handleToggleAll = () => {
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(projects.map((p) => p.id)));
+    }
+  };
+
   const totalBudgetSum = projects.reduce((acc, p) => acc + p.totalBudget, 0);
   const totalOwnFundsSum = projects.reduce((acc, p) => acc + p.ownFundsAmount, 0);
 
@@ -78,6 +104,26 @@ export function ProjectsColumn({
           </div>
 
           <div className="flex items-center gap-2">
+            {projects.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleAll}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white/90 px-2 text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+                title={allExpanded ? "Minimizar todos los proyectos" : "Desplegar todos los proyectos"}
+              >
+                {allExpanded ? (
+                  <>
+                    <ChevronsDownUp className="h-3 w-3" />
+                    Minimizar
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="h-3 w-3" />
+                    Desplegar
+                  </>
+                )}
+              </button>
+            )}
             {selectedGrant && (
               <Button
                 variant="secondary"
@@ -167,6 +213,7 @@ export function ProjectsColumn({
           projects.map((project) => {
             const statusInfo = PROJECT_STATUS_MAP[project.status];
             const isSelected = selectedProjectId === project.id;
+            const isExpanded = expandedIds.has(project.id);
 
             return (
               <article
@@ -174,106 +221,137 @@ export function ProjectsColumn({
                 onClick={() =>
                   onSelectProject(isSelected ? null : project.id)
                 }
-                className={`rounded-xl border p-4 transition-all cursor-pointer ${
+                className={`rounded-xl border transition-all cursor-pointer ${
+                  isExpanded ? "p-4" : "px-3.5 py-2.5"
+                } ${
                   isSelected
                     ? "pastel-card-selected"
                     : "pastel-card hover:shadow-xs"
                 }`}
               >
-                {/* Fila 1: Estado, Validación Presupuestaria y Acciones CRUD */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
-                    {project.isBudgetBalanced ? (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[11px] font-medium text-emerald-800 border border-emerald-200/80"
-                        title="La suma de subvenciones + fondos propios cuadra con el presupuesto total"
-                      >
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                        Cuadre 100%
-                      </span>
-                    ) : (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200"
-                        title="Atención: Existe una diferencia entre la financiación asignada y el presupuesto total"
-                      >
-                        <AlertTriangle className="h-3 w-3 text-amber-600" />
-                        Revisar Financiación ({formatCurrency(project.coveredBudgetTotal)})
-                      </span>
-                    )}
-                    {project.contractAwarded && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-md bg-teal-50/95 px-2 py-0.5 text-[11px] font-semibold text-teal-900 border border-teal-300/90"
-                        title={`Contrato adjudicado${
-                          project.contractorName ? ` a ${project.contractorName}` : ""
-                        }${project.contractorCif ? ` (${project.contractorCif})` : ""}${
-                          project.awardResolutionNumber
-                            ? ` · ${project.awardResolutionNumber}`
-                            : ""
-                        }`}
-                      >
-                        <Award className="h-3 w-3 text-teal-700 shrink-0" />
-                        <span className="max-w-[180px] truncate">
-                          Adjudicado
-                          {project.contractorName ? ` · ${project.contractorName}` : ""}
-                        </span>
-                      </span>
-                    )}
-                  </div>
+                {/* Fila Principal (siempre visible): Título del Proyecto + Desplegar/Minimizar */}
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-800 leading-snug">
+                    {project.name}
+                  </h3>
 
-                  <div
-                    className="flex items-center gap-1"
-                    onClick={(e) => e.stopPropagation()}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleExpand(project.id);
+                    }}
+                    aria-expanded={isExpanded}
+                    className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                    title={isExpanded ? "Minimizar proyecto" : "Desplegar detalles del proyecto"}
+                    aria-label={isExpanded ? "Minimizar proyecto" : "Desplegar proyecto"}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onOpenNoteForProject(project.id)}
-                      className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      title="Abrir notas de este proyecto / expediente"
-                    >
-                      <NotebookPen className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditProject(project)}
-                      className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      title="Editar proyecto y asignaciones de subvenciones"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteProject(project)}
-                      className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="Eliminar proyecto"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Fila 2: Nombre del Proyecto y Presupuesto Total */}
-                <div className="mt-2.5 flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-800 leading-snug">
-                      {project.name}
-                    </h3>
-                    {project.description && (
-                      <p className="mt-1 text-xs text-slate-500 line-clamp-2">
-                        {project.description}
-                      </p>
+                    {isExpanded ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
                     )}
-                  </div>
-
-                  <div className="pastel-accent-pill text-right shrink-0 rounded-xl border px-3 py-1.5">
-                    <span className="block text-[10px] uppercase tracking-wider opacity-75">
-                      Presupuesto Total
-                    </span>
-                    <span className="font-mono text-sm font-bold">
-                      {formatCurrency(project.totalBudget)}
-                    </span>
-                  </div>
+                  </button>
                 </div>
+
+                {/* Detalle completo del Proyecto (solo visible al desplegar) */}
+                {isExpanded && (
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    {/* Fila 1: Estado, Validación Presupuestaria, Adjudicación y Acciones CRUD */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
+                        {project.isBudgetBalanced ? (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[11px] font-medium text-emerald-800 border border-emerald-200/80"
+                            title="La suma de subvenciones + fondos propios cuadra con el presupuesto total"
+                          >
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                            Cuadre 100%
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200"
+                            title="Atención: Existe una diferencia entre la financiación asignada y el presupuesto total"
+                          >
+                            <AlertTriangle className="h-3 w-3 text-amber-600" />
+                            Revisar Financiación ({formatCurrency(project.coveredBudgetTotal)})
+                          </span>
+                        )}
+                        {project.contractAwarded && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md bg-teal-50/95 px-2 py-0.5 text-[11px] font-semibold text-teal-900 border border-teal-300/90"
+                            title={`Contrato adjudicado${
+                              project.contractorName ? ` a ${project.contractorName}` : ""
+                            }${project.contractorCif ? ` (${project.contractorCif})` : ""}${
+                              project.awardResolutionNumber
+                                ? ` · ${project.awardResolutionNumber}`
+                                : ""
+                            }`}
+                          >
+                            <Award className="h-3 w-3 text-teal-700 shrink-0" />
+                            <span className="max-w-[180px] truncate">
+                              Adjudicado
+                              {project.contractorName ? ` · ${project.contractorName}` : ""}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        className="flex items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenNoteForProject(project.id)}
+                          className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          title="Abrir notas de este proyecto / expediente"
+                        >
+                          <NotebookPen className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditProject(project)}
+                          className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          title="Editar proyecto y asignaciones de subvenciones"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteProject(project)}
+                          className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Eliminar proyecto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Fila 2: Descripción y Presupuesto Total */}
+                    <div className="mt-2.5 flex items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        {project.description ? (
+                          <p className="text-xs text-slate-500 leading-relaxed">
+                            {project.description}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-slate-400 italic">
+                            Sin descripción técnica adicional
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pastel-accent-pill text-right shrink-0 rounded-xl border px-3 py-1.5">
+                        <span className="block text-[10px] uppercase tracking-wider opacity-75">
+                          Presupuesto Total
+                        </span>
+                        <span className="font-mono text-sm font-bold">
+                          {formatCurrency(project.totalBudget)}
+                        </span>
+                      </div>
+                    </div>
 
                 {/* Fila 3: Trazabilidad Administrativa (Badges de Expedientes Obligatorios) */}
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
@@ -412,6 +490,8 @@ export function ProjectsColumn({
                         </a>
                       </div>
                     ))}
+                  </div>
+                )}
                   </div>
                 )}
               </article>
