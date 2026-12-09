@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { requireApiEditor } from "@/lib/auth";
 import { getDashboardData } from "@/actions/subvenciones";
 import {
   BudgetModExpenseRow,
@@ -63,6 +64,9 @@ interface GenerateRequestBody {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireApiEditor();
+  if (!auth.ok) return auth.response;
+
   const savedFiles: string[] = [];
 
   try {

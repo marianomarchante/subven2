@@ -3,22 +3,30 @@
 import * as React from "react";
 import {
   Check,
+  ChevronDown,
   Command,
+  Eye,
   FileSearch,
   FileSpreadsheet,
   FileUp,
+  KeyRound,
   Landmark,
+  LogOut,
   Palette,
   Plus,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  UserCircle2,
+  Users,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { GrantStatusType } from "@/types/domain";
+import { AuthUserDTO, GrantStatusType } from "@/types/domain";
 import { PASTEL_THEMES, PastelThemeId } from "@/lib/themes";
 import { DEFAULT_ORGANIZATION_NAME } from "@/lib/org-config";
+import { USER_ROLE_META } from "@/lib/roles";
 
 interface HeaderGlobalProps {
   grantSearch: string;
@@ -36,6 +44,12 @@ interface HeaderGlobalProps {
   totalAllocatedAmount: number;
   activeTheme: PastelThemeId;
   onThemeChange: (theme: PastelThemeId) => void;
+  currentUser: AuthUserDTO;
+  canEdit: boolean;
+  isFallbackMode?: boolean;
+  onOpenUsersModal: () => void;
+  onOpenChangePassword: () => void;
+  onLogout: () => void;
 }
 
 export function HeaderGlobal({
@@ -52,19 +66,35 @@ export function HeaderGlobal({
   onOpenCommandModal,
   activeTheme,
   onThemeChange,
+  currentUser,
+  canEdit,
+  isFallbackMode = false,
+  onOpenUsersModal,
+  onOpenChangePassword,
+  onLogout,
 }: HeaderGlobalProps) {
   const [themeMenuOpen, setThemeMenuOpen] = React.useState(false);
+  const [userMenuOpen, setUserMenuOpen] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const userMenuRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setThemeMenuOpen(false);
       }
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(e.target as Node)
+      ) {
+        setUserMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const roleMeta = USER_ROLE_META[currentUser.role];
 
   const currentThemeMeta =
     PASTEL_THEMES.find((t) => t.id === activeTheme) ?? PASTEL_THEMES[0];
@@ -248,37 +278,139 @@ export function HeaderGlobal({
             )}
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenBudgetMod}
-            className="border-sky-200 bg-sky-50/90 text-sky-900 hover:bg-sky-100/90 hover:text-sky-950"
-            title="Generar los 4 PDFs del expediente de modificación presupuestaria (Generación de Crédito)"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-sky-700" />
-            <span className="hidden xl:inline">Mod. Presupuestaria</span>
-            <span className="xl:hidden">Mod. Presup.</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenPdfImport}
-            className="border-indigo-200 bg-indigo-50/90 text-indigo-800 hover:bg-indigo-100/90 hover:text-indigo-950"
-            title="Subir un PDF para extraer subvenciones o proyectos con Google Gemini y adjuntarlo al expediente"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            <Sparkles className="h-3 w-3 text-indigo-600" />
-            <span className="hidden xl:inline">Importar PDF (IA)</span>
-            <span className="xl:hidden">PDF IA</span>
-          </Button>
-          <Button variant="outline" size="sm" onClick={onOpenNewGrant}>
-            <Plus className="h-3.5 w-3.5" />
-            Nueva Subvención
-          </Button>
-          <Button variant="default" size="sm" onClick={onOpenNewProject}>
-            <Plus className="h-3.5 w-3.5" />
-            Nuevo Proyecto
-          </Button>
+          {canEdit ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onOpenBudgetMod}
+                className="border-sky-200 bg-sky-50/90 text-sky-900 hover:bg-sky-100/90 hover:text-sky-950"
+                title="Generar los 4 PDFs del expediente de modificación presupuestaria (Generación de Crédito)"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-sky-700" />
+                <span className="hidden xl:inline">Mod. Presupuestaria</span>
+                <span className="xl:hidden">Mod. Presup.</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onOpenPdfImport}
+                className="border-indigo-200 bg-indigo-50/90 text-indigo-800 hover:bg-indigo-100/90 hover:text-indigo-950"
+                title="Subir un PDF para extraer subvenciones o proyectos con Google Gemini y adjuntarlo al expediente"
+              >
+                <FileUp className="h-3.5 w-3.5" />
+                <Sparkles className="h-3 w-3 text-indigo-600" />
+                <span className="hidden xl:inline">Importar PDF (IA)</span>
+                <span className="xl:hidden">PDF IA</span>
+              </Button>
+              <Button variant="outline" size="sm" onClick={onOpenNewGrant}>
+                <Plus className="h-3.5 w-3.5" />
+                Nueva Subvención
+              </Button>
+              <Button variant="default" size="sm" onClick={onOpenNewProject}>
+                <Plus className="h-3.5 w-3.5" />
+                Nuevo Proyecto
+              </Button>
+            </>
+          ) : (
+            <span
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300/90 bg-amber-50/95 px-2.5 text-xs font-semibold text-amber-900"
+              title="Su cuenta tiene permisos de solo lectura"
+            >
+              <Eye className="h-3.5 w-3.5 text-amber-700" />
+              <span>Modo Solo Consulta</span>
+            </span>
+          )}
+
+          {/* Menú de Usuario Autenticado y Gestión de Usuarios */}
+          <div className="relative" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((prev) => !prev)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/90 bg-white/95 px-2.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-white transition-all"
+              title={`${currentUser.fullName} (@${currentUser.username}) — ${roleMeta.label}`}
+            >
+              <UserCircle2 className="h-4 w-4 text-slate-600 shrink-0" />
+              <span className="hidden md:inline max-w-[115px] truncate font-semibold text-slate-800">
+                {currentUser.fullName}
+              </span>
+              <span
+                className={`hidden sm:inline-flex items-center rounded border px-1.5 py-0 text-[9px] font-bold uppercase ${roleMeta.badgeClass}`}
+              >
+                {roleMeta.shortLabel}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+
+            {userMenuOpen && (
+              <div className="absolute right-0 mt-1.5 z-50 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl animate-in fade-in duration-150">
+                <div className="px-2.5 py-2 border-b border-slate-100 mb-1 space-y-1">
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {currentUser.fullName}
+                  </p>
+                  <p className="font-mono text-[10px] text-slate-500 truncate">
+                    @{currentUser.username}
+                  </p>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${roleMeta.badgeClass}`}
+                  >
+                    {currentUser.role === "EDITOR" ? (
+                      <ShieldCheck className="h-3 w-3" />
+                    ) : (
+                      <Eye className="h-3 w-3" />
+                    )}
+                    {roleMeta.label}
+                  </span>
+                </div>
+
+                <div className="space-y-0.5 text-xs">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onOpenUsersModal();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition-colors"
+                    >
+                      <Users className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Gestionar Usuarios</span>
+                    </button>
+                  )}
+
+                  {!isFallbackMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onOpenChangePassword();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition-colors"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Cambiar Contraseña</span>
+                      </button>
+
+                      <div className="my-1 border-t border-slate-100" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onLogout();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-rose-700 hover:bg-rose-50 transition-colors"
+                      >
+                        <LogOut className="h-3.5 w-3.5 text-rose-600" />
+                        <span>Cerrar Sesión</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

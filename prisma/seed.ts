@@ -1,6 +1,13 @@
-import { PrismaClient, GrantStatus, ProjectStatus, AlertSeverity } from "@prisma/client";
+import crypto from "crypto";
+import { PrismaClient, GrantStatus, ProjectStatus, AlertSeverity, UserRole } from "@prisma/client";
 
 const prisma = new PrismaClient();
+
+function hashSeedPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derivedKey = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derivedKey}`;
+}
 
 async function main() {
   const onlyIfEmpty = process.argv.includes("--if-empty");
@@ -227,6 +234,29 @@ async function main() {
       },
     ],
   });
+
+  // 5. Crear usuarios de demostración solo si no existe ninguno
+  const existingUsers = await prisma.user.count();
+  if (existingUsers === 0) {
+    await prisma.user.createMany({
+      data: [
+        {
+          username: "editor",
+          fullName: "Responsable de Intervención (Edición)",
+          passwordHash: hashSeedPassword("editor123"),
+          role: UserRole.EDITOR,
+          isActive: true,
+        },
+        {
+          username: "consulta",
+          fullName: "Técnico de Solo Consulta",
+          passwordHash: hashSeedPassword("consulta123"),
+          role: UserRole.VIEWER,
+          isActive: true,
+        },
+      ],
+    });
+  }
 
   console.log("Seed completado con éxito:", {
     grants: 4,

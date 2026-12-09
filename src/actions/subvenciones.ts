@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { FALLBACK_INITIAL_DATA } from "@/lib/fallback-data";
 import { deleteDocumentFile } from "@/lib/uploads";
+import { requireActionEditor } from "@/lib/auth";
 import {
   ActionResponse,
   AlertDTO,
@@ -272,6 +273,9 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
 export async function upsertGrantAction(
   input: UpsertGrantInput
 ): Promise<ActionResponse<{ id: string; alerts?: AlertDTO[] }>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const title = input.title?.trim();
     const grantingBody = input.grantingBody?.trim();
@@ -493,6 +497,9 @@ export async function deleteGrantAction(
   grantId: string,
   forceUnlink: boolean = false
 ): Promise<ActionResponse<{ linkedProjectsCount?: number }>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const linkedAllocations = await prisma.projectGrant.findMany({
       where: { grantId },
@@ -536,6 +543,9 @@ export async function deleteGrantAction(
 export async function reorderGrantsAction(
   orderedGrantIds: string[]
 ): Promise<ActionResponse> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await prisma.$transaction(
       orderedGrantIds.map((id, index) =>
@@ -560,6 +570,9 @@ export async function reorderGrantsAction(
 export async function upsertProjectAction(
   input: UpsertProjectInput
 ): Promise<ActionResponse<{ id: string; alerts?: AlertDTO[] }>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const name = input.name?.trim();
     const description = input.description?.trim() || null;
@@ -886,6 +899,9 @@ export async function upsertProjectAction(
 }
 
 export async function deleteProjectAction(projectId: string): Promise<ActionResponse> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await prisma.project.delete({
       where: { id: projectId },
@@ -911,6 +927,9 @@ export async function saveNoteAction(input: {
   grantId: string | null;
   projectId: string | null;
 }): Promise<ActionResponse<NoteDTO>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const grantId = input.grantId || null;
     const projectId = input.projectId || null;
@@ -962,6 +981,9 @@ export async function saveNoteAction(input: {
 export async function upsertAlertAction(
   input: UpsertAlertInput
 ): Promise<ActionResponse<AlertDTO>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const message = (input.message ?? "").trim();
     const severity = normalizeAlertSeverity(input.severity);
@@ -1029,6 +1051,9 @@ export async function toggleAlertResolvedAction(
   alertId: string,
   isResolved: boolean
 ): Promise<ActionResponse<AlertDTO>> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const saved = await prisma.alert.update({
       where: { id: alertId },
@@ -1064,6 +1089,9 @@ export async function toggleAlertResolvedAction(
 export async function deleteAlertAction(
   alertId: string
 ): Promise<ActionResponse> {
+  const auth = await requireActionEditor();
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await prisma.alert.delete({
       where: { id: alertId },

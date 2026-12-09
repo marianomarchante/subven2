@@ -1,6 +1,37 @@
 export type GrantStatusType = "CONCEDIDA" | "EN_EJECUCION" | "JUSTIFICADA" | "CERRADA";
 export type ProjectStatusType = "PLANIFICADO" | "EN_CURSO" | "FINALIZADO";
 export type AlertSeverityType = "INFO" | "WARNING" | "CRITICAL";
+export type UserRoleType = "VIEWER" | "EDITOR";
+
+export interface AuthUserDTO {
+  id: string;
+  username: string;
+  fullName: string;
+  role: UserRoleType;
+  isActive: boolean;
+}
+
+export interface UserDTO extends AuthUserDTO {
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateUserInput {
+  username: string;
+  fullName: string;
+  password: string;
+  role: UserRoleType;
+}
+
+export interface UpdateUserInput {
+  id: string;
+  username: string;
+  fullName: string;
+  role: UserRoleType;
+  isActive: boolean;
+  newPassword?: string;
+}
 
 export interface AlertDTO {
   id: string;

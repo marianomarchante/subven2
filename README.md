@@ -25,6 +25,11 @@ Aplicación web full-stack desarrollada con **Next.js 15 (App Router)**, **TypeS
   - Subida de resoluciones, convenios o decretos en PDF, detección de coincidencias con registros ya existentes, revisión previa y autorización explícita antes de modificar expedientes abiertos.
 - **Generador de Expedientes de Modificación Presupuestaria (Generación de Crédito)**:
   - Genera automáticamente los 4 PDFs oficiales (`Providencia/Memoria de Alcaldía`, `Informe de Secretaría`, `Informe de Intervención` y `Resolución/Decreto de Alcaldía`) sobre la plantilla `modeloDocumento.pdf` y los adjunta al expediente.
+- **Gestión de Usuarios y Permisos**:
+  - Autenticación con sesiones en PostgreSQL y cookies `HttpOnly`, cambio de contraseña propio y dos perfiles:
+    - **Edición de Contenidos (`EDITOR`)**: acceso completo para crear, modificar, reordenar y eliminar subvenciones, proyectos, alertas, notas, documentos PDF, importación IA, generación de modificaciones presupuestarias y administración de usuarios.
+    - **Solo Consulta (`VIEWER`)**: acceso de lectura para consultar, filtrar, buscar, ver alertas/notas y abrir o descargar documentos PDF, con todos los controles y endpoints de escritura bloqueados.
+  - **Configuración inicial automática**: si aún no existe ningún usuario en la base de datos, `/login` muestra automáticamente un asistente para crear la primera cuenta de **Edición de Contenidos**.
 - **Experiencia de Usuario**:
   - Buscador unificado global (`Ctrl+K` / `Cmd+K`), 5 paletas visuales en tonos pastel persistidas en `localStorage`, y **modo demostración interactiva** automático si no hay PostgreSQL conectado.
 

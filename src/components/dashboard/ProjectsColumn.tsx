@@ -52,6 +52,7 @@ interface ProjectsColumnProps {
   selectedGrant: GrantDTO | null;
   selectedProjectId: string | null;
   highlightedProjectIds: Set<string>;
+  canEdit: boolean;
   onSelectProject: (projectId: string | null) => void;
   onClearGrantFilter: () => void;
   onCreateProject: () => void;
@@ -86,6 +87,7 @@ export function ProjectsColumn({
   selectedGrant,
   selectedProjectId,
   highlightedProjectIds,
+  canEdit,
   onSelectProject,
   onClearGrantFilter,
   onCreateProject,
@@ -198,15 +200,17 @@ export function ProjectsColumn({
                 Ver todos los proyectos
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onCreateProject}
-              className="h-7 px-2.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Crear Proyecto
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onCreateProject}
+                className="h-7 px-2.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Crear Proyecto
+              </Button>
+            )}
           </div>
         </div>
 
@@ -388,10 +392,12 @@ export function ProjectsColumn({
                   Limpiar filtros
                 </Button>
               )}
-              <Button variant="default" size="sm" onClick={onCreateProject}>
-                <Plus className="h-3.5 w-3.5" />
-                Nuevo Proyecto
-              </Button>
+              {canEdit && (
+                <Button variant="default" size="sm" onClick={onCreateProject}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Nuevo Proyecto
+                </Button>
+              )}
             </div>
           </div>
         ) : (
@@ -535,26 +541,30 @@ export function ProjectsColumn({
                           type="button"
                           onClick={() => onOpenNoteForProject(project.id)}
                           className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          title="Abrir notas de este proyecto / expediente"
+                          title="Abrir notas y alertas de este proyecto / expediente"
                         >
                           <NotebookPen className="h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onEditProject(project)}
-                          className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          title="Editar proyecto y asignaciones de subvenciones"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteProject(project)}
-                          className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Eliminar proyecto"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onEditProject(project)}
+                              className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                              title="Editar proyecto y asignaciones de subvenciones"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteProject(project)}
+                              className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Eliminar proyecto"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
 

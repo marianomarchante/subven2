@@ -57,6 +57,7 @@ interface GrantsColumnProps {
   totalGrantsCount: number;
   selectedGrantId: string | null;
   highlightedGrantIds: Set<string>;
+  canEdit: boolean;
   onSelectGrant: (grantId: string | null) => void;
   onReorderGrants: (newOrderedGrants: GrantDTO[]) => void;
   onEditGrant: (grant: GrantDTO) => void;
@@ -91,6 +92,7 @@ interface SortableGrantCardProps {
   isSelected: boolean;
   isLinked: boolean;
   isExpanded: boolean;
+  canEdit: boolean;
   onToggleExpand: () => void;
   onSelect: () => void;
   onEdit: () => void;
@@ -104,6 +106,7 @@ function SortableGrantCard({
   isSelected,
   isLinked,
   isExpanded,
+  canEdit,
   onToggleExpand,
   onSelect,
   onEdit,
@@ -118,7 +121,7 @@ function SortableGrantCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: grant.id });
+  } = useSortable({ id: grant.id, disabled: !canEdit });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -153,18 +156,20 @@ function SortableGrantCard({
       }`}
     >
       <div className="flex items-start gap-2">
-        {/* Manejador Drag & Drop */}
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          onClick={(e) => e.stopPropagation()}
-          className="mt-0.5 cursor-grab active:cursor-grabbing rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none shrink-0"
-          title="Arrastrar para reordenar prioridad de la subvención"
-          aria-label="Reordenar subvención"
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+        {/* Manejador Drag & Drop (solo para usuarios con permiso de edición) */}
+        {canEdit && (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            onClick={(e) => e.stopPropagation()}
+            className="mt-0.5 cursor-grab active:cursor-grabbing rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none shrink-0"
+            title="Arrastrar para reordenar prioridad de la subvención"
+            aria-label="Reordenar subvención"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
 
         <div className="min-w-0 flex-1">
           {/* Fila Principal (siempre visible): Título + Botón Desplegar/Minimizar */}
@@ -238,38 +243,48 @@ function SortableGrantCard({
                   className="flex items-center gap-0.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    onClick={onOpenBudgetMod}
-                    className="rounded p-1 text-sky-600 hover:bg-sky-50 hover:text-sky-800"
-                    title="Generar expediente de modificación presupuestaria (4 PDFs)"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={onOpenBudgetMod}
+                      className="rounded p-1 text-sky-600 hover:bg-sky-50 hover:text-sky-800"
+                      title="Generar expediente de modificación presupuestaria (4 PDFs)"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onOpenNote}
                     className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    title="Ver/editar notas de esta subvención"
+                    title={
+                      canEdit
+                        ? "Ver/editar notas y alertas de esta subvención"
+                        : "Ver notas y alertas de esta subvención"
+                    }
                   >
                     <NotebookPen className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={onEdit}
-                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    title="Editar subvención"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDelete}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    title="Eliminar subvención"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {canEdit && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onEdit}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        title="Editar subvención"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onDelete}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Eliminar subvención"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -405,6 +420,7 @@ export function GrantsColumn({
   totalGrantsCount,
   selectedGrantId,
   highlightedGrantIds,
+  canEdit,
   onSelectGrant,
   onReorderGrants,
   onEditGrant,
@@ -464,6 +480,7 @@ export function GrantsColumn({
   );
 
   const handleDragEnd = (event: DragEndEvent) => {
+    if (!canEdit) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
@@ -703,6 +720,7 @@ export function GrantsColumn({
                   isSelected={selectedGrantId === grant.id}
                   isLinked={highlightedGrantIds.has(grant.id)}
                   isExpanded={expandedIds.has(grant.id)}
+                  canEdit={canEdit}
                   onToggleExpand={() => toggleExpand(grant.id)}
                   onSelect={() =>
                     onSelectGrant(selectedGrantId === grant.id ? null : grant.id)

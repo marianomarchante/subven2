@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { requireApiEditor } from "@/lib/auth";
 import {
   deleteDocumentFile,
   isValidPdfBuffer,
@@ -13,6 +14,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  const auth = await requireApiEditor();
+  if (!auth.ok) return auth.response;
+
   let savedStoredName: string | null = null;
 
   try {

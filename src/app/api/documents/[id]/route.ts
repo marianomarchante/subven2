@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import fs from "fs/promises";
 import { prisma } from "@/lib/prisma";
+import { requireApiAuth, requireApiEditor } from "@/lib/auth";
 import { deleteDocumentFile, resolveDocumentFilePath } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,9 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiAuth();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
 
@@ -64,6 +68,9 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiEditor();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
     const grantId = request.nextUrl.searchParams.get("grantId");

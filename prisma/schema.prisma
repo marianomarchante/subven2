@@ -26,6 +26,11 @@ enum AlertSeverity {
   CRITICAL
 }
 
+enum UserRole {
+  VIEWER
+  EDITOR
+}
+
 model Grant {
   id                    String         @id @default(uuid()) @db.Uuid
   title                 String
@@ -174,4 +179,36 @@ model ProjectDocument {
   @@index([projectId])
   @@index([documentId])
   @@map("project_documents")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  username     String    @unique @db.VarChar(60)
+  fullName     String    @db.VarChar(120)
+  passwordHash String    @db.Text
+  role         UserRole  @default(VIEWER)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions     Session[]
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @db.VarChar(64)
+  userId    String   @db.Uuid
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
 }

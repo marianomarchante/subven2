@@ -16,6 +16,7 @@
 - **Gestión documental PDF (`Document`)** con almacenamiento en disco (`uploads/documents`), subida directa, descarga/visualización inline y limpieza automática de huérfanos.
 - **Importación inteligente de PDFs con Google Gemini** (`/api/pdf/analyze` → revisión humana → `/api/pdf/commit`) con staging temporal y autorización explícita obligatoria para sobrescribir registros existentes.
 - **Generador de Expedientes de Modificación Presupuestaria (Generación de Crédito)** (`/api/budget-modification/generate`) que genera 4 PDFs oficiales usando `modeloDocumento.pdf` como plantilla base con `pdf-lib` y los adjunta al expediente.
+- **Control de acceso y gestión de usuarios (`User`, `Session`)** con autenticación por cookie `HttpOnly` y dos perfiles: **Solo Consulta (`VIEWER`)** y **Edición de Contenidos (`EDITOR`)**, con asistente de configuración inicial cuando la tabla de usuarios está vacía.
 
 ---
 
@@ -42,32 +43,42 @@ Subven2/
 ├── modeloDocumento.pdf                        # Plantilla PDF institucional base (copiada en standalone en Dockerfile)
 ├── escudoMunicipal.png                        # Escudo municipal de referencia
 ├── prisma/
-│   ├── schema.prisma                          # Esquema relacional PostgreSQL (8 modelos, 3 enums)
+│   ├── schema.prisma                          # Esquema relacional PostgreSQL (10 modelos, 4 enums)
 │   └── seed.ts                                # Seed inicial (acepta --if-empty para arranque Docker)
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx                         # Root layout en español (lang="es")
 │   │   ├── globals.css                        # Variables CSS de las 5 paletas pastel y utilidades .pastel-*
-│   │   ├── page.tsx                           # Server Component principal (force-dynamic): llama getDashboardData()
+│   │   ├── page.tsx                           # Server Component principal (force-dynamic): verifica sesión y llama getDashboardData()
+│   │   ├── login/page.tsx                     # Pantalla de inicio de sesión o configuración inicial del primer usuario EDITOR
 │   │   └── api/
-│   │       ├── health/route.ts                # GET: comprobación SELECT 1 contra PostgreSQL (Docker healthcheck)
+│   │       ├── health/route.ts                # GET: comprobación SELECT 1 contra PostgreSQL (Docker healthcheck, pública)
+│   │       ├── auth/
+│   │       │   ├── setup/route.ts             # POST: crea primer usuario EDITOR solo si users == 0
+│   │       │   ├── login/route.ts             # POST: inicia sesión y emite cookie HttpOnly sigesub_session
+│   │       │   ├── logout/route.ts            # POST: revoca sesión en BD y limpia cookie
+│   │       │   ├── me/route.ts                # GET: usuario autenticado actual
+│   │       │   └── change-password/route.ts   # POST: cambio de contraseña propia (VIEWER y EDITOR)
 │   │       ├── documents/
-│   │       │   ├── attach/route.ts            # POST multipart: adjunta PDF directo a grantId y/o projectId
-│   │       │   └── [id]/route.ts              # GET (inline o ?download=1) y DELETE (desvincula y borra huérfano)
+│   │       │   ├── attach/route.ts            # POST multipart (EDITOR): adjunta PDF directo a grantId y/o projectId
+│   │       │   └── [id]/route.ts              # GET (VIEWER/EDITOR) inline o ?download=1; DELETE (EDITOR)
 │   │       ├── pdf/
-│   │       │   ├── analyze/route.ts           # POST multipart: guarda PDF en staging y lo analiza con Gemini
-│   │       │   └── commit/route.ts            # POST JSON: promueve PDF desde staging y crea/actualiza en BD
+│   │       │   ├── analyze/route.ts           # POST multipart (EDITOR): guarda PDF en staging y lo analiza con Gemini
+│   │       │   └── commit/route.ts            # POST JSON (EDITOR): promueve PDF desde staging y crea/actualiza en BD
 │   │       └── budget-modification/
-│   │           └── generate/route.ts          # POST JSON: genera los 4 PDFs de generación de crédito y sincroniza BD
+│   │           └── generate/route.ts          # POST JSON (EDITOR): genera los 4 PDFs de generación de crédito y sincroniza BD
 │   ├── actions/
-│   │   └── subvenciones.ts                    # Server Actions: carga dashboard, CRUD grants/projects/notes/alerts, reordenación
+│   │   ├── subvenciones.ts                    # Server Actions: carga dashboard, CRUD grants/projects/notes/alerts (mutaciones requieren EDITOR)
+│   │   └── users.ts                           # Server Actions (EDITOR): listado, alta, edición, cambio de rol/estado y borrado de usuarios
 │   ├── components/
+│   │   ├── auth/
+│   │   │   └── LoginClient.tsx                # Formulario de acceso y asistente de primera configuración
 │   │   ├── dashboard/
-│   │   │   ├── DashboardClient.tsx            # Estado cliente, filtros, selección cruzada, tema pastel, fallback local
-│   │   │   ├── HeaderGlobal.tsx               # Cabecera institucional, buscadores rápidos, selector tema pastel, acciones
-│   │   │   ├── GrantsColumn.tsx               # Columna izquierda (30%): lista D&D de subvenciones, filtros e indicador de alertas
+│   │   │   ├── DashboardClient.tsx            # Estado cliente, permisos canEdit, filtros, selección cruzada, tema pastel, fallback local
+│   │   │   ├── HeaderGlobal.tsx               # Cabecera institucional, buscadores, selector tema pastel, menú de usuario y acciones
+│   │   │   ├── GrantsColumn.tsx               # Columna izquierda (30%): lista D&D (solo EDITOR), filtros e indicador de alertas
 │   │   │   ├── ProjectsColumn.tsx             # Columna central (45%): tarjetas de proyectos, badges A/G/alertas y desglose N:M
-│   │   │   └── NotesColumn.tsx                # Columna derecha (25%): panel de alertas (global/contextual), adjudicaciones, PDFs y bloc de notas
+│   │   │   └── NotesColumn.tsx                # Columna derecha (25%): panel de alertas, adjudicaciones, PDFs y bloc de notas (lectura/edición según rol)
 │   │   ├── modals/
 │   │   │   ├── GrantModal.tsx                 # Crear/editar subvención + sección de mensajes de alerta
 │   │   │   ├── ProjectModal.tsx               # Crear/editar proyecto, cuadro N:M, adjudicación + sección de alertas
@@ -75,10 +86,14 @@ Subven2/
 │   │   │   ├── DeleteGrantDialog.tsx          # Confirmación segura de borrado de subvención con proyectos vinculados
 │   │   │   ├── CommandSearchModal.tsx         # Buscador unificado Ctrl+K / Cmd+K
 │   │   │   ├── PdfImportModal.tsx             # Asistente de importación PDF con Gemini (análisis -> revisión -> commit)
-│   │   │   └── BudgetModModal.tsx             # Asistente para generar los 4 PDFs de modificación presupuestaria
+│   │   │   ├── BudgetModModal.tsx             # Asistente para generar los 4 PDFs de modificación presupuestaria
+│   │   │   ├── UsersModal.tsx                 # Panel de gestión de usuarios y permisos (solo EDITOR)
+│   │   │   └── ChangePasswordModal.tsx        # Cambio de contraseña propia para cualquier usuario autenticado
 │   │   └── ui/                                # Primitivas UI: badge, button, dialog (Modal), input, progress, textarea
 │   ├── lib/
 │   │   ├── prisma.ts                          # Singleton de PrismaClient (evita conexiones duplicadas en HMR)
+│   │   ├── auth.ts                            # Hashing scrypt, sesiones en PostgreSQL, cookies HttpOnly y guards requireApi*/requireActionEditor
+│   │   ├── roles.ts                           # Metadatos y etiquetas de roles VIEWER / EDITOR y helper canUserEdit()
 │   │   ├── alerts.ts                          # Ordenación, estilos, badges y tooltips de alertas por severidad
 │   │   ├── project-indicators.ts              # Lógica de indicadores circulares A (Adjudicado) y G (Generación Crédito)
 │   │   ├── themes.ts                          # Definición de los 5 temas pastel (PASTEL_THEMES)
@@ -116,6 +131,7 @@ El esquema NO usa carpeta `prisma/migrations/`; la sincronización del esquema e
 - `GrantStatus`: `CONCEDIDA` | `EN_EJECUCION` | `JUSTIFICADA` | `CERRADA`
 - `ProjectStatus`: `PLANIFICADO` | `EN_CURSO` | `FINALIZADO`
 - `AlertSeverity`: `INFO` | `WARNING` | `CRITICAL`
+- `UserRole`: `VIEWER` (Solo Consulta) | `EDITOR` (Edición de Contenidos)
 
 ### Modelos y tablas
 1. **`Grant` (`grants`)**
@@ -136,6 +152,11 @@ El esquema NO usa carpeta `prisma/migrations/`; la sincronización del esquema e
 6. **`Document` (`documents`)**, **`GrantDocument` (`grant_documents`)**, **`ProjectDocument` (`project_documents`)**
    - `Document` almacena metadatos (`originalName`, `storedName` único en disco, `mimeType`, `sizeBytes`, `aiSummary`) y se enlaza N:M a subvenciones y/o proyectos.
    - Al desvincular/borrar una subvención o proyecto, `cleanupOrphanedDocuments()` elimina de BD y disco los documentos sin vínculos restantes.
+7. **`User` (`users`)** y **`Session` (`sessions`)**
+   - `User`: `id`, `username` (único, minúsculas), `fullName`, `passwordHash` (`scrypt$salt$hash`), `role` (`VIEWER` | `EDITOR`), `isActive`, `lastLoginAt`.
+   - `Session`: `id`, `tokenHash` (SHA-256 único de la cookie `sigesub_session`), `userId` (`onDelete: Cascade`), `expiresAt` (14 días).
+   - Regla de seguridad: no se puede eliminar, desactivar ni degradar al último usuario `EDITOR` activo; al desactivar un usuario se eliminan de inmediato todas sus sesiones.
+   - En primer arranque con `users == 0`, `/login` muestra automáticamente el asistente de configuración inicial (`/api/auth/setup`) para crear la primera cuenta `EDITOR`. La bandera `Secure` de la cookie se detecta dinámicamente por `x-forwarded-proto` / URL HTTPS (configurable con `COOKIE_SECURE`) para funcionar tanto en `https://subven2.marxante.uk` como en `http://192.168.100.190:3003`.
 
 ---
 

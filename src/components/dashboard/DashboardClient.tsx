@@ -4,6 +4,7 @@ import * as React from "react";
 import { Database } from "lucide-react";
 import {
   AlertDTO,
+  AuthUserDTO,
   DashboardInitialData,
   GrantDTO,
   GrantStatusType,
@@ -35,10 +36,14 @@ import { ProjectModal } from "@/components/modals/ProjectModal";
 import { CommandSearchModal } from "@/components/modals/CommandSearchModal";
 import { PdfImportModal } from "@/components/modals/PdfImportModal";
 import { BudgetModModal } from "@/components/modals/BudgetModModal";
+import { UsersModal } from "@/components/modals/UsersModal";
+import { ChangePasswordModal } from "@/components/modals/ChangePasswordModal";
 import { PASTEL_THEMES, PastelThemeId } from "@/lib/themes";
+import { canUserEdit } from "@/lib/roles";
 
 interface DashboardClientProps {
   initialData: DashboardInitialData;
+  currentUser: AuthUserDTO;
 }
 
 const THEME_STORAGE_KEY = "sigesub-pastel-theme";
@@ -122,11 +127,20 @@ function recomputeDerivedState(
   return { grants: updatedGrants, projects: updatedProjects };
 }
 
-export function DashboardClient({ initialData }: DashboardClientProps) {
+export function DashboardClient({
+  initialData,
+  currentUser: initialUser,
+}: DashboardClientProps) {
   const [grants, setGrants] = React.useState<GrantDTO[]>(initialData.grants);
   const [projects, setProjects] = React.useState<ProjectDTO[]>(initialData.projects);
   const [notes, setNotes] = React.useState<NoteDTO[]>(initialData.notes);
   const [isFallbackMode] = React.useState(Boolean(initialData.isFallbackMode));
+  const [currentUser, setCurrentUser] = React.useState<AuthUserDTO>(initialUser);
+  const canEdit = canUserEdit(currentUser.role);
+
+  React.useEffect(() => {
+    setCurrentUser(initialUser);
+  }, [initialUser]);
 
   // Estado del tema pastel activo (con persistencia en localStorage)
   const [activeTheme, setActiveTheme] = React.useState<PastelThemeId>("nordic-breeze");
@@ -202,7 +216,17 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const [pdfModalOpen, setPdfModalOpen] = React.useState(false);
   const [budgetModModalOpen, setBudgetModModalOpen] = React.useState(false);
   const [budgetModGrantId, setBudgetModGrantId] = React.useState<string | null>(null);
+  const [usersModalOpen, setUsersModalOpen] = React.useState(false);
+  const [changePasswordModalOpen, setChangePasswordModalOpen] = React.useState(false);
   const [isReordering, setIsReordering] = React.useState(false);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.href = "/login";
+    }
+  };
 
   // Atajo global Cmd+K / Ctrl+K
   React.useEffect(() => {
@@ -382,6 +406,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   // Drag & Drop con actualización optimista inmediata + persistencia en PostgreSQL
   const handleReorderGrants = async (reorderedFiltered: GrantDTO[]) => {
+    if (!canEdit) return;
     const filteredIds = new Set(reorderedFiltered.map((g) => g.id));
     const reorderedMap = new Map(reorderedFiltered.map((g, idx) => [g.id, idx]));
 
@@ -408,6 +433,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   // CRUD Subvención
   const handleUpsertGrant = async (input: UpsertGrantInput) => {
+    if (!canEdit) {
+      return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+    }
     let createdId: string | undefined;
     let persistedAlerts: AlertDTO[] | undefined;
     if (!isFallbackMode) {
@@ -501,6 +529,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     grantId: string,
     forceUnlink: boolean
   ) => {
+    if (!canEdit) {
+      return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+    }
     if (!isFallbackMode) {
       const res = await deleteGrantAction(grantId, forceUnlink);
       if (!res.success) return res;
@@ -524,6 +555,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   // CRUD Proyecto
   const handleUpsertProject = async (input: UpsertProjectInput) => {
+    if (!canEdit) {
+      return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+    }
     let savedId: string | undefined;
     let persistedAlerts: AlertDTO[] | undefined;
     if (!isFallbackMode) {
@@ -623,6 +657,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   };
 
   const handleDeleteProject = async (project: ProjectDTO) => {
+    if (!canEdit) return;
     const confirmed = window.confirm(
       `¿Confirma la eliminación del proyecto "${project.name}" (${project.adminFileNumber})? Se liberarán los importes asignados de las subvenciones vinculadas.`
     );
@@ -653,6 +688,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       grantId: string | null;
       projectId: string | null;
     }) => {
+      if (!canEdit) {
+        return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+      }
       const nowIso = new Date().toISOString();
 
       if (!isFallbackMode) {
@@ -706,12 +744,15 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       return { success: true, updatedAt: nowIso };
     },
-    [isFallbackMode]
+    [canEdit, isFallbackMode]
   );
 
   // Gestión de Alertas en Subvenciones y Proyectos (Panel Derecho)
   const handleUpsertAlert = React.useCallback(
     async (payload: UpsertAlertInput) => {
+      if (!canEdit) {
+        return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+      }
       const trimmed = payload.message.trim();
       if (!trimmed) {
         return { success: false, error: "El mensaje de alerta no puede estar vacío." };
@@ -781,7 +822,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       return { success: true };
     },
-    [isFallbackMode]
+    [canEdit, isFallbackMode]
   );
 
   const handleToggleAlertResolved = React.useCallback(
@@ -791,6 +832,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       grantId: string | null;
       projectId: string | null;
     }) => {
+      if (!canEdit) {
+        return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+      }
       const nowIso = new Date().toISOString();
 
       if (!isFallbackMode) {
@@ -836,7 +880,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       return { success: true };
     },
-    [isFallbackMode]
+    [canEdit, isFallbackMode]
   );
 
   const handleDeleteAlert = React.useCallback(
@@ -845,6 +889,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       grantId: string | null;
       projectId: string | null;
     }) => {
+      if (!canEdit) {
+        return { success: false, error: "Permisos insuficientes (Solo Consulta)." };
+      }
       if (!isFallbackMode) {
         const res = await deleteAlertAction(payload.alertId);
         if (!res.success) {
@@ -886,7 +933,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       return { success: true };
     },
-    [isFallbackMode]
+    [canEdit, isFallbackMode]
   );
 
   // Adjuntar PDF directamente a una subvención o proyecto existente
@@ -1083,6 +1130,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         totalAllocatedAmount={totalAllocatedAmount}
         activeTheme={activeTheme}
         onThemeChange={handleThemeChange}
+        currentUser={currentUser}
+        canEdit={canEdit}
+        isFallbackMode={isFallbackMode}
+        onOpenUsersModal={() => setUsersModalOpen(true)}
+        onOpenChangePassword={() => setChangePasswordModalOpen(true)}
+        onLogout={handleLogout}
       />
 
       {/* Layout Principal de 3 Columnas Independientes con Scroll Interno */}
@@ -1093,6 +1146,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           totalGrantsCount={grants.length}
           selectedGrantId={selectedGrantId}
           highlightedGrantIds={highlightedGrantIds}
+          canEdit={canEdit}
           onSelectGrant={handleSelectGrant}
           onReorderGrants={handleReorderGrants}
           onEditGrant={(grant) => {
@@ -1130,6 +1184,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           selectedGrant={selectedGrantObj}
           selectedProjectId={selectedProjectId}
           highlightedProjectIds={highlightedProjectIds}
+          canEdit={canEdit}
           onSelectProject={handleSelectProject}
           onClearGrantFilter={() => handleSelectGrant(null)}
           onCreateProject={() => {
@@ -1162,6 +1217,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           notes={notes}
           grants={grants}
           projects={projects}
+          canEdit={canEdit}
           activeContext={activeNoteContext}
           onSwitchToGeneral={() => {
             setNoteContextMode("GENERAL");
@@ -1245,6 +1301,23 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         projects={projects}
         onSelectGrant={(grantId) => handleSelectGrant(grantId)}
         onSelectProject={(projectId) => handleSelectProject(projectId)}
+      />
+
+      {canEdit && (
+        <UsersModal
+          open={usersModalOpen}
+          onClose={() => setUsersModalOpen(false)}
+          currentUser={currentUser}
+          isFallbackMode={isFallbackMode}
+          onCurrentUserUpdated={(updated) => setCurrentUser(updated)}
+        />
+      )}
+
+      <ChangePasswordModal
+        open={changePasswordModalOpen}
+        onClose={() => setChangePasswordModalOpen(false)}
+        username={currentUser.username}
+        isFallbackMode={isFallbackMode}
       />
     </div>
   );

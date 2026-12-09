@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireApiEditor } from "@/lib/auth";
 import { analyzePdfWithGemini } from "@/lib/gemini-pdf";
 import { getDefaultTargetEntityLabel } from "@/lib/org-config";
 import {
@@ -20,6 +21,9 @@ export const runtime = "nodejs";
 const VALID_MODES: PdfImportMode[] = ["AUTO", "GRANT", "PROJECT", "BOTH"];
 
 export async function POST(request: NextRequest) {
+  const auth = await requireApiEditor();
+  if (!auth.ok) return auth.response;
+
   try {
     const formData = await request.formData();
     const file = formData.get("file");

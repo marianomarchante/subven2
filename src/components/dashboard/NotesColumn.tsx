@@ -15,6 +15,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   FolderKanban,
   Globe,
@@ -58,6 +59,7 @@ interface NotesColumnProps {
   notes: NoteDTO[];
   grants?: GrantDTO[];
   projects?: ProjectDTO[];
+  canEdit: boolean;
   activeContext: {
     type: "GENERAL" | "GRANT" | "PROJECT";
     grant?: GrantDTO | null;
@@ -129,6 +131,7 @@ export function NotesColumn({
   notes,
   grants = [],
   projects = [],
+  canEdit,
   activeContext,
   onSwitchToGeneral,
   onSelectGrant,
@@ -412,7 +415,7 @@ export function NotesColumn({
 
   // Autoguardado con debounce de 1 segundo (1000ms)
   React.useEffect(() => {
-    if (saveState !== "TYPING") return;
+    if (!canEdit || saveState !== "TYPING") return;
 
     const timer = setTimeout(async () => {
       setSaveState("SAVING");
@@ -430,9 +433,10 @@ export function NotesColumn({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [content, saveState, currentGrantId, currentProjectId, onSaveNote]);
+  }, [canEdit, content, saveState, currentGrantId, currentProjectId, onSaveNote]);
 
   const handleManualSave = async () => {
+    if (!canEdit) return;
     setSaveState("SAVING");
     const res = await onSaveNote({
       content,
@@ -693,7 +697,7 @@ export function NotesColumn({
                             </p>
                           </button>
 
-                          {onToggleAlertResolved && (
+                          {canEdit && onToggleAlertResolved && (
                             <button
                               type="button"
                               disabled={busyAlertId === alert.id}
@@ -767,7 +771,7 @@ export function NotesColumn({
               )}
             </button>
 
-            {onUpsertAlert && (
+            {canEdit && onUpsertAlert && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -805,7 +809,7 @@ export function NotesColumn({
           )}
 
           {/* Formulario rápido inline para crear o editar alerta */}
-          {isAlertFormOpen && onUpsertAlert && (
+          {canEdit && isAlertFormOpen && onUpsertAlert && (
             <form
               onSubmit={handleSubmitAlertForm}
               className="rounded-lg border border-slate-200/90 bg-white p-2.5 space-y-2 shadow-2xs"
@@ -910,44 +914,46 @@ export function NotesColumn({
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {onToggleAlertResolved && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleToggleAlert(alert)}
-                                  className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
-                                  title="Marcar como resuelta"
-                                  aria-label="Marcar como resuelta"
-                                >
-                                  <Check className="h-3 w-3 text-emerald-700" />
-                                </button>
-                              )}
-                              {onUpsertAlert && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => openEditAlertForm(alert)}
-                                  className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
-                                  title="Editar mensaje de alerta"
-                                  aria-label="Editar mensaje de alerta"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                </button>
-                              )}
-                              {onDeleteAlert && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleRemoveAlert(alert)}
-                                  className="rounded p-1 opacity-75 hover:bg-rose-100 hover:text-rose-700 hover:opacity-100 disabled:opacity-40"
-                                  title="Eliminar alerta"
-                                  aria-label="Eliminar alerta"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              )}
-                            </div>
+                            {canEdit && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {onToggleAlertResolved && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleToggleAlert(alert)}
+                                    className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
+                                    title="Marcar como resuelta"
+                                    aria-label="Marcar como resuelta"
+                                  >
+                                    <Check className="h-3 w-3 text-emerald-700" />
+                                  </button>
+                                )}
+                                {onUpsertAlert && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => openEditAlertForm(alert)}
+                                    className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
+                                    title="Editar mensaje de alerta"
+                                    aria-label="Editar mensaje de alerta"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                  </button>
+                                )}
+                                {onDeleteAlert && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleRemoveAlert(alert)}
+                                    className="rounded p-1 opacity-75 hover:bg-rose-100 hover:text-rose-700 hover:opacity-100 disabled:opacity-40"
+                                    title="Eliminar alerta"
+                                    aria-label="Eliminar alerta"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <p className="mt-1 leading-snug whitespace-pre-wrap break-words">
@@ -1032,32 +1038,34 @@ export function NotesColumn({
                                 {alert.message}
                               </span>
                             </div>
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {onToggleAlertResolved && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleToggleAlert(alert)}
-                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40"
-                                  title="Reabrir alerta"
-                                  aria-label="Reabrir alerta"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                </button>
-                              )}
-                              {onDeleteAlert && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleRemoveAlert(alert)}
-                                  className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                                  title="Eliminar alerta"
-                                  aria-label="Eliminar alerta"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              )}
-                            </div>
+                            {canEdit && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {onToggleAlertResolved && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleToggleAlert(alert)}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40"
+                                    title="Reabrir alerta"
+                                    aria-label="Reabrir alerta"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                  </button>
+                                )}
+                                {onDeleteAlert && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleRemoveAlert(alert)}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                                    title="Eliminar alerta"
+                                    aria-label="Eliminar alerta"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1173,7 +1181,7 @@ export function NotesColumn({
               </span>
             </button>
 
-            {onAttachDocument && (
+            {canEdit && onAttachDocument && (
               <>
                 <input
                   ref={attachInputRef}
@@ -1275,7 +1283,7 @@ export function NotesColumn({
                       >
                         <Download className="h-3 w-3" />
                       </a>
-                      {onDeleteDocument && (
+                      {canEdit && onDeleteDocument && (
                         <button
                           type="button"
                           disabled={deletingDocId === doc.id}
@@ -1310,75 +1318,95 @@ export function NotesColumn({
         </div>
       )}
 
-      {/* Área de Edición en Tiempo Real */}
+      {/* Área de Edición / Lectura de Notas */}
       <div className="flex-1 flex flex-col p-3 overflow-hidden">
         <textarea
           value={content}
+          readOnly={!canEdit}
           onChange={(e) => {
+            if (!canEdit) return;
             setContent(e.target.value);
             setSaveState("TYPING");
           }}
           placeholder={
-            activeContext.type === "GENERAL"
+            !canEdit
+              ? "Sin notas registradas en este apartado (perfil de solo consulta)."
+              : activeContext.type === "GENERAL"
               ? "Escriba recordatorios de fiscalización, hitos COFFEE-MRR, acuerdos de Junta de Gobierno o notas generales..."
               : activeContext.type === "GRANT"
               ? "Anote requerimientos de justificación, subsanaciones, hitos o condiciones particulares de esta subvención..."
               : "Anote incidencias del expediente de contratación, certificaciones de obra, facturas o reparos de Intervención..."
           }
-          className="pastel-notepad flex-1 w-full resize-none rounded-xl border p-3.5 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none font-sans shadow-2xs transition-colors"
+          className={`pastel-notepad flex-1 w-full resize-none rounded-xl border p-3.5 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none font-sans shadow-2xs transition-colors ${
+            canEdit ? "focus:bg-white" : "cursor-default opacity-95"
+          }`}
         />
 
         {/* Barra Inferior de Estado de Autoguardado + Botón Explícito */}
         <div className="mt-2.5 flex items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-            {saveState === "TYPING" && (
+            {!canEdit ? (
               <>
-                <Clock className="h-3.5 w-3.5 text-amber-500" />
-                <span>Pendiente de autoguardado (1s)...</span>
-              </>
-            )}
-            {saveState === "SAVING" && (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
-                <span className="text-sky-700 font-medium">Sincronizando nota...</span>
-              </>
-            )}
-            {saveState === "SAVED" && (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="text-emerald-700 font-medium">
-                  Guardado {formattedTime ? `a las ${formattedTime}` : ""}
-                </span>
-              </>
-            )}
-            {saveState === "IDLE" && (
-              <>
-                <Clock className="h-3.5 w-3.5 text-slate-400" />
+                <Eye className="h-3.5 w-3.5 text-amber-600" />
                 <span>
-                  {formattedTime
-                    ? `Última actualización: ${formattedTime}`
-                    : "Autoguardado activo (1s)"}
+                  Solo consulta
+                  {formattedTime ? ` · Act. ${formattedTime}` : ""}
                 </span>
               </>
-            )}
-            {saveState === "ERROR" && (
-              <span className="text-rose-600 font-medium">
-                Modo local activo (sin conexión BD)
-              </span>
+            ) : (
+              <>
+                {saveState === "TYPING" && (
+                  <>
+                    <Clock className="h-3.5 w-3.5 text-amber-500" />
+                    <span>Pendiente de autoguardado (1s)...</span>
+                  </>
+                )}
+                {saveState === "SAVING" && (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
+                    <span className="text-sky-700 font-medium">Sincronizando nota...</span>
+                  </>
+                )}
+                {saveState === "SAVED" && (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="text-emerald-700 font-medium">
+                      Guardado {formattedTime ? `a las ${formattedTime}` : ""}
+                    </span>
+                  </>
+                )}
+                {saveState === "IDLE" && (
+                  <>
+                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                    <span>
+                      {formattedTime
+                        ? `Última actualización: ${formattedTime}`
+                        : "Autoguardado activo (1s)"}
+                    </span>
+                  </>
+                )}
+                {saveState === "ERROR" && (
+                  <span className="text-rose-600 font-medium">
+                    Modo local activo (sin conexión BD)
+                  </span>
+                )}
+              </>
             )}
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualSave}
-            disabled={saveState === "SAVING"}
-            className="h-7 px-2.5 text-xs"
-          >
-            <Save className="h-3 w-3" />
-            Guardar nota
-          </Button>
+          {canEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleManualSave}
+              disabled={saveState === "SAVING"}
+              className="h-7 px-2.5 text-xs"
+            >
+              <Save className="h-3 w-3" />
+              Guardar nota
+            </Button>
+          )}
         </div>
       </div>
     </aside>
