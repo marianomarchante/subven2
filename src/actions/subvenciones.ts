@@ -6,6 +6,9 @@ import { FALLBACK_INITIAL_DATA } from "@/lib/fallback-data";
 import { deleteDocumentFile } from "@/lib/uploads";
 import {
   ActionResponse,
+  AlertDTO,
+  AlertFormItem,
+  AlertSeverityType,
   DashboardInitialData,
   DocumentDTO,
   GrantDTO,
@@ -13,9 +16,36 @@ import {
   NoteDTO,
   ProjectDTO,
   ProjectStatusType,
+  UpsertAlertInput,
   UpsertGrantInput,
   UpsertProjectInput,
 } from "@/types/domain";
+import { sortAlerts } from "@/lib/alerts";
+
+const VALID_ALERT_SEVERITIES: AlertSeverityType[] = ["INFO", "WARNING", "CRITICAL"];
+
+function normalizeAlertSeverity(severity?: string): AlertSeverityType {
+  return VALID_ALERT_SEVERITIES.includes(severity as AlertSeverityType)
+    ? (severity as AlertSeverityType)
+    : "WARNING";
+}
+
+function normalizeAlertFormItems(items?: AlertFormItem[]): {
+  id?: string;
+  message: string;
+  severity: AlertSeverityType;
+  isResolved: boolean;
+}[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => ({
+      id: item.id?.trim() || undefined,
+      message: (item.message ?? "").trim(),
+      severity: normalizeAlertSeverity(item.severity),
+      isResolved: Boolean(item.isResolved),
+    }))
+    .filter((item) => item.message.length > 0);
+}
 
 function roundCurrency(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -61,6 +91,9 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
             orderBy: { createdAt: "desc" },
             include: { document: true },
           },
+          alerts: {
+            orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
+          },
         },
       }),
       prisma.project.findMany({
@@ -81,6 +114,9 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
           documents: {
             orderBy: { createdAt: "desc" },
             include: { document: true },
+          },
+          alerts: {
+            orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
           },
         },
       }),
@@ -106,6 +142,18 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         aiSummary: gd.document.aiSummary,
         createdAt: gd.document.createdAt.toISOString(),
       }));
+      const alerts: AlertDTO[] = sortAlerts(
+        g.alerts.map((a) => ({
+          id: a.id,
+          message: a.message,
+          severity: a.severity as AlertSeverityType,
+          isResolved: a.isResolved,
+          grantId: a.grantId,
+          projectId: a.projectId,
+          createdAt: a.createdAt.toISOString(),
+          updatedAt: a.updatedAt.toISOString(),
+        }))
+      );
       const allocatedTotal = roundCurrency(
         allocations.reduce((acc, item) => acc + item.allocatedAmount, 0)
       );
@@ -130,6 +178,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         updatedAt: g.updatedAt.toISOString(),
         allocations,
         documents,
+        alerts,
       };
     });
 
@@ -152,6 +201,18 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         aiSummary: pd.document.aiSummary,
         createdAt: pd.document.createdAt.toISOString(),
       }));
+      const alerts: AlertDTO[] = sortAlerts(
+        p.alerts.map((a) => ({
+          id: a.id,
+          message: a.message,
+          severity: a.severity as AlertSeverityType,
+          isResolved: a.isResolved,
+          grantId: a.grantId,
+          projectId: a.projectId,
+          createdAt: a.createdAt.toISOString(),
+          updatedAt: a.updatedAt.toISOString(),
+        }))
+      );
       const grantsAllocatedTotal = roundCurrency(
         allocations.reduce((acc, item) => acc + item.allocatedAmount, 0)
       );
@@ -181,6 +242,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
         updatedAt: p.updatedAt.toISOString(),
         allocations,
         documents,
+        alerts,
       };
     });
 
@@ -209,7 +271,7 @@ export async function getDashboardData(): Promise<DashboardInitialData> {
 
 export async function upsertGrantAction(
   input: UpsertGrantInput
-): Promise<ActionResponse<{ id: string }>> {
+): Promise<ActionResponse<{ id: string; alerts?: AlertDTO[] }>> {
   try {
     const title = input.title?.trim();
     const grantingBody = input.grantingBody?.trim();
@@ -282,26 +344,93 @@ export async function upsertGrantAction(
         };
       }
 
-      const updated = await prisma.grant.update({
-        where: { id: input.id },
-        data: {
-          title,
-          grantingBody,
-          totalAmount,
-          resolutionDate,
-          justificationDeadline,
-          status: input.status,
-          revenueBudgetApp,
-        },
+      const hasAlertsPayload = Array.isArray(input.alerts);
+      const normalizedAlerts = normalizeAlertFormItems(input.alerts);
+
+      const savedResult = await prisma.$transaction(async (tx) => {
+        const updated = await tx.grant.update({
+          where: { id: input.id! },
+          data: {
+            title,
+            grantingBody,
+            totalAmount,
+            resolutionDate,
+            justificationDeadline,
+            status: input.status,
+            revenueBudgetApp,
+          },
+        });
+
+        let syncedAlerts: AlertDTO[] | undefined;
+        if (hasAlertsPayload) {
+          const keepIds = normalizedAlerts
+            .map((a) => a.id)
+            .filter((id): id is string => Boolean(id));
+
+          await tx.alert.deleteMany({
+            where: {
+              grantId: updated.id,
+              ...(keepIds.length > 0 ? { id: { notIn: keepIds } } : {}),
+            },
+          });
+
+          for (const item of normalizedAlerts) {
+            if (item.id) {
+              const existingAlert = await tx.alert.findFirst({
+                where: { id: item.id, grantId: updated.id },
+              });
+              if (existingAlert) {
+                await tx.alert.update({
+                  where: { id: existingAlert.id },
+                  data: {
+                    message: item.message,
+                    severity: item.severity,
+                    isResolved: item.isResolved,
+                  },
+                });
+                continue;
+              }
+            }
+            await tx.alert.create({
+              data: {
+                message: item.message,
+                severity: item.severity,
+                isResolved: item.isResolved,
+                grantId: updated.id,
+                projectId: null,
+              },
+            });
+          }
+
+          const dbAlerts = await tx.alert.findMany({
+            where: { grantId: updated.id },
+            orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
+          });
+          syncedAlerts = sortAlerts(
+            dbAlerts.map((a) => ({
+              id: a.id,
+              message: a.message,
+              severity: a.severity as AlertSeverityType,
+              isResolved: a.isResolved,
+              grantId: a.grantId,
+              projectId: a.projectId,
+              createdAt: a.createdAt.toISOString(),
+              updatedAt: a.updatedAt.toISOString(),
+            }))
+          );
+        }
+
+        return { id: updated.id, alerts: syncedAlerts };
       });
 
       revalidatePath("/");
-      return { success: true, data: { id: updated.id } };
+      return { success: true, data: savedResult };
     } else {
       const maxOrderRecord = await prisma.grant.aggregate({
         _max: { displayOrder: true },
       });
       const nextOrder = (maxOrderRecord._max.displayOrder ?? -1) + 1;
+      const normalizedAlerts = normalizeAlertFormItems(input.alerts);
 
       const created = await prisma.grant.create({
         data: {
@@ -313,11 +442,40 @@ export async function upsertGrantAction(
           status: input.status,
           revenueBudgetApp,
           displayOrder: nextOrder,
+          ...(normalizedAlerts.length > 0
+            ? {
+                alerts: {
+                  create: normalizedAlerts.map((a) => ({
+                    message: a.message,
+                    severity: a.severity,
+                    isResolved: a.isResolved,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: {
+          alerts: {
+            orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
+          },
         },
       });
 
+      const createdAlerts: AlertDTO[] = sortAlerts(
+        created.alerts.map((a) => ({
+          id: a.id,
+          message: a.message,
+          severity: a.severity as AlertSeverityType,
+          isResolved: a.isResolved,
+          grantId: a.grantId,
+          projectId: a.projectId,
+          createdAt: a.createdAt.toISOString(),
+          updatedAt: a.updatedAt.toISOString(),
+        }))
+      );
+
       revalidatePath("/");
-      return { success: true, data: { id: created.id } };
+      return { success: true, data: { id: created.id, alerts: createdAlerts } };
     }
   } catch (error) {
     console.error("Error en upsertGrantAction:", error);
@@ -401,7 +559,7 @@ export async function reorderGrantsAction(
 
 export async function upsertProjectAction(
   input: UpsertProjectInput
-): Promise<ActionResponse<{ id: string }>> {
+): Promise<ActionResponse<{ id: string; alerts?: AlertDTO[] }>> {
   try {
     const name = input.name?.trim();
     const description = input.description?.trim() || null;
@@ -559,13 +717,16 @@ export async function upsertProjectAction(
       ? input.awardResolutionNumber?.trim() || null
       : null;
 
+    const hasAlertsPayload = Array.isArray(input.alerts);
+    const normalizedAlerts = normalizeAlertFormItems(input.alerts);
+
     const savedProject = await prisma.$transaction(async (tx) => {
       if (input.id) {
         await tx.projectGrant.deleteMany({
           where: { projectId: input.id },
         });
 
-        return tx.project.update({
+        const updated = await tx.project.update({
           where: { id: input.id },
           data: {
             name,
@@ -590,8 +751,69 @@ export async function upsertProjectAction(
             },
           },
         });
+
+        let syncedAlerts: AlertDTO[] | undefined;
+        if (hasAlertsPayload) {
+          const keepIds = normalizedAlerts
+            .map((a) => a.id)
+            .filter((id): id is string => Boolean(id));
+
+          await tx.alert.deleteMany({
+            where: {
+              projectId: updated.id,
+              ...(keepIds.length > 0 ? { id: { notIn: keepIds } } : {}),
+            },
+          });
+
+          for (const item of normalizedAlerts) {
+            if (item.id) {
+              const existingAlert = await tx.alert.findFirst({
+                where: { id: item.id, projectId: updated.id },
+              });
+              if (existingAlert) {
+                await tx.alert.update({
+                  where: { id: existingAlert.id },
+                  data: {
+                    message: item.message,
+                    severity: item.severity,
+                    isResolved: item.isResolved,
+                  },
+                });
+                continue;
+              }
+            }
+            await tx.alert.create({
+              data: {
+                message: item.message,
+                severity: item.severity,
+                isResolved: item.isResolved,
+                grantId: null,
+                projectId: updated.id,
+              },
+            });
+          }
+
+          const dbAlerts = await tx.alert.findMany({
+            where: { projectId: updated.id },
+            orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
+          });
+          syncedAlerts = sortAlerts(
+            dbAlerts.map((a) => ({
+              id: a.id,
+              message: a.message,
+              severity: a.severity as AlertSeverityType,
+              isResolved: a.isResolved,
+              grantId: a.grantId,
+              projectId: a.projectId,
+              createdAt: a.createdAt.toISOString(),
+              updatedAt: a.updatedAt.toISOString(),
+            }))
+          );
+        }
+
+        return { id: updated.id, alerts: syncedAlerts };
       } else {
-        return tx.project.create({
+        const created = await tx.project.create({
           data: {
             name,
             description,
@@ -613,13 +835,44 @@ export async function upsertProjectAction(
                 allocatedAmount: a.allocatedAmount,
               })),
             },
+            ...(normalizedAlerts.length > 0
+              ? {
+                  alerts: {
+                    create: normalizedAlerts.map((a) => ({
+                      message: a.message,
+                      severity: a.severity,
+                      isResolved: a.isResolved,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: {
+            alerts: {
+              orderBy: [{ isResolved: "asc" }, { createdAt: "desc" }],
+            },
           },
         });
+
+        const createdAlerts: AlertDTO[] = sortAlerts(
+          created.alerts.map((a) => ({
+            id: a.id,
+            message: a.message,
+            severity: a.severity as AlertSeverityType,
+            isResolved: a.isResolved,
+            grantId: a.grantId,
+            projectId: a.projectId,
+            createdAt: a.createdAt.toISOString(),
+            updatedAt: a.updatedAt.toISOString(),
+          }))
+        );
+
+        return { id: created.id, alerts: createdAlerts };
       }
     });
 
     revalidatePath("/");
-    return { success: true, data: { id: savedProject.id } };
+    return { success: true, data: savedProject };
   } catch (error) {
     console.error("Error en upsertProjectAction:", error);
     return {
@@ -702,6 +955,130 @@ export async function saveNoteAction(input: {
         error instanceof Error
           ? `No se pudo sincronizar la nota en PostgreSQL: ${error.message}`
           : "Error al guardar la nota.",
+    };
+  }
+}
+
+export async function upsertAlertAction(
+  input: UpsertAlertInput
+): Promise<ActionResponse<AlertDTO>> {
+  try {
+    const message = (input.message ?? "").trim();
+    const severity = normalizeAlertSeverity(input.severity);
+    const grantId = input.grantId || null;
+    const projectId = input.projectId || null;
+
+    if (!message) {
+      return {
+        success: false,
+        error: "El mensaje de alerta no puede estar vacío.",
+      };
+    }
+
+    if ((!grantId && !projectId) || (grantId && projectId)) {
+      return {
+        success: false,
+        error: "La alerta debe asociarse exactamente a una subvención o a un proyecto.",
+      };
+    }
+
+    const saved = input.id
+      ? await prisma.alert.update({
+          where: { id: input.id },
+          data: {
+            message,
+            severity,
+          },
+        })
+      : await prisma.alert.create({
+          data: {
+            message,
+            severity,
+            grantId,
+            projectId,
+          },
+        });
+
+    revalidatePath("/");
+    return {
+      success: true,
+      data: {
+        id: saved.id,
+        message: saved.message,
+        severity: saved.severity as AlertSeverityType,
+        isResolved: saved.isResolved,
+        grantId: saved.grantId,
+        projectId: saved.projectId,
+        createdAt: saved.createdAt.toISOString(),
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    };
+  } catch (error) {
+    console.error("Error en upsertAlertAction:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? `No se pudo guardar la alerta en PostgreSQL: ${error.message}`
+          : "Error al guardar la alerta.",
+    };
+  }
+}
+
+export async function toggleAlertResolvedAction(
+  alertId: string,
+  isResolved: boolean
+): Promise<ActionResponse<AlertDTO>> {
+  try {
+    const saved = await prisma.alert.update({
+      where: { id: alertId },
+      data: { isResolved },
+    });
+
+    revalidatePath("/");
+    return {
+      success: true,
+      data: {
+        id: saved.id,
+        message: saved.message,
+        severity: saved.severity as AlertSeverityType,
+        isResolved: saved.isResolved,
+        grantId: saved.grantId,
+        projectId: saved.projectId,
+        createdAt: saved.createdAt.toISOString(),
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    };
+  } catch (error) {
+    console.error("Error en toggleAlertResolvedAction:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? `No se pudo actualizar el estado de la alerta: ${error.message}`
+          : "Error al actualizar la alerta.",
+    };
+  }
+}
+
+export async function deleteAlertAction(
+  alertId: string
+): Promise<ActionResponse> {
+  try {
+    await prisma.alert.delete({
+      where: { id: alertId },
+    });
+
+    revalidatePath("/");
+    return { success: true };
+  } catch (error) {
+    console.error("Error en deleteAlertAction:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? `No se pudo eliminar la alerta: ${error.message}`
+          : "Error al eliminar la alerta.",
     };
   }
 }

@@ -1,5 +1,32 @@
 export type GrantStatusType = "CONCEDIDA" | "EN_EJECUCION" | "JUSTIFICADA" | "CERRADA";
 export type ProjectStatusType = "PLANIFICADO" | "EN_CURSO" | "FINALIZADO";
+export type AlertSeverityType = "INFO" | "WARNING" | "CRITICAL";
+
+export interface AlertDTO {
+  id: string;
+  message: string;
+  severity: AlertSeverityType;
+  isResolved: boolean;
+  grantId: string | null;
+  projectId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertFormItem {
+  id?: string;
+  message: string;
+  severity: AlertSeverityType;
+  isResolved?: boolean;
+}
+
+export interface UpsertAlertInput {
+  id?: string;
+  message: string;
+  severity: AlertSeverityType;
+  grantId: string | null;
+  projectId: string | null;
+}
 
 export interface DocumentDTO {
   id: string;
@@ -35,6 +62,7 @@ export interface GrantDTO {
   updatedAt: string;
   allocations: GrantAllocationSummaryDTO[];
   documents: DocumentDTO[];
+  alerts: AlertDTO[];
 }
 
 export interface ProjectGrantAllocationDTO {
@@ -69,6 +97,7 @@ export interface ProjectDTO {
   updatedAt: string;
   allocations: ProjectGrantAllocationDTO[];
   documents: DocumentDTO[];
+  alerts: AlertDTO[];
 }
 
 export interface NoteDTO {
@@ -95,6 +124,7 @@ export interface UpsertGrantInput {
   justificationDeadline: string;
   status: GrantStatusType;
   revenueBudgetApp?: string | null;
+  alerts?: AlertFormItem[];
 }
 
 export interface ProjectGrantAssignmentInput {
@@ -119,6 +149,7 @@ export interface UpsertProjectInput {
   awardDate?: string | null;
   awardResolutionNumber?: string | null;
   allocations: ProjectGrantAssignmentInput[];
+  alerts?: AlertFormItem[];
 }
 
 export type PdfImportMode = "AUTO" | "GRANT" | "PROJECT" | "BOTH";

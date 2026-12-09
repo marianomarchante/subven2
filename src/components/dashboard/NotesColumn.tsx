@@ -2,25 +2,42 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
+  AlertTriangle,
   Award,
+  Bell,
+  BellRing,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Download,
+  Edit3,
   ExternalLink,
   FileText,
   FolderKanban,
   Globe,
+  Info,
   Landmark,
   Loader2,
   NotebookPen,
   Paperclip,
   Plus,
+  RotateCcw,
   Save,
   Trash2,
+  X,
 } from "lucide-react";
-import { DocumentDTO, GrantDTO, NoteDTO, ProjectDTO } from "@/types/domain";
+import {
+  AlertDTO,
+  AlertSeverityType,
+  DocumentDTO,
+  GrantDTO,
+  NoteDTO,
+  ProjectDTO,
+  UpsertAlertInput,
+} from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -29,9 +46,17 @@ import {
   getBudgetModIndicatorTooltip,
   hasGeneratedBudgetModExpediente,
 } from "@/lib/project-indicators";
+import {
+  ALERT_SEVERITY_META,
+  ALERT_SEVERITY_ORDER,
+  getActiveAlerts,
+  getHighestAlertSeverity,
+  sortAlerts,
+} from "@/lib/alerts";
 
 interface NotesColumnProps {
   notes: NoteDTO[];
+  grants?: GrantDTO[];
   projects?: ProjectDTO[];
   activeContext: {
     type: "GENERAL" | "GRANT" | "PROJECT";
@@ -39,6 +64,8 @@ interface NotesColumnProps {
     project?: ProjectDTO | null;
   };
   onSwitchToGeneral: () => void;
+  onSelectGrant?: (grantId: string) => void;
+  onSelectProject?: (projectId: string) => void;
   onSaveNote: (payload: {
     content: string;
     grantId: string | null;
@@ -54,6 +81,42 @@ interface NotesColumnProps {
     grantId: string | null;
     projectId: string | null;
   }) => Promise<{ success: boolean; error?: string }>;
+  onUpsertAlert?: (
+    payload: UpsertAlertInput
+  ) => Promise<{ success: boolean; error?: string }>;
+  onToggleAlertResolved?: (payload: {
+    alertId: string;
+    isResolved: boolean;
+    grantId: string | null;
+    projectId: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
+  onDeleteAlert?: (payload: {
+    alertId: string;
+    grantId: string | null;
+    projectId: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
+}
+
+const ALERT_SEVERITY_OPTIONS: { value: AlertSeverityType; label: string }[] = [
+  { value: "CRITICAL", label: "Urgente" },
+  { value: "WARNING", label: "Aviso" },
+  { value: "INFO", label: "Info" },
+];
+
+function SeverityIcon({
+  severity,
+  className = "h-3.5 w-3.5 shrink-0",
+}: {
+  severity: AlertSeverityType;
+  className?: string;
+}) {
+  if (severity === "CRITICAL") {
+    return <AlertCircle className={`${className} text-rose-600`} />;
+  }
+  if (severity === "WARNING") {
+    return <AlertTriangle className={`${className} text-amber-600`} />;
+  }
+  return <Info className={`${className} text-sky-600`} />;
 }
 
 function formatFileSize(bytes: number): string {
@@ -64,12 +127,18 @@ function formatFileSize(bytes: number): string {
 
 export function NotesColumn({
   notes,
+  grants = [],
   projects = [],
   activeContext,
   onSwitchToGeneral,
+  onSelectGrant,
+  onSelectProject,
   onSaveNote,
   onAttachDocument,
   onDeleteDocument,
+  onUpsertAlert,
+  onToggleAlertResolved,
+  onDeleteAlert,
 }: NotesColumnProps) {
   const attachInputRef = React.useRef<HTMLInputElement>(null);
   const [isDocsExpanded, setIsDocsExpanded] = React.useState(false);
@@ -77,12 +146,123 @@ export function NotesColumn({
   const [deletingDocId, setDeletingDocId] = React.useState<string | null>(null);
   const [docError, setDocError] = React.useState<string | null>(null);
 
+  // Estado del panel de alertas
+  const [isAlertsExpanded, setIsAlertsExpanded] = React.useState(true);
+  const [showResolvedAlerts, setShowResolvedAlerts] = React.useState(false);
+  const [isAlertFormOpen, setIsAlertFormOpen] = React.useState(false);
+  const [editingAlertId, setEditingAlertId] = React.useState<string | null>(null);
+  const [alertDraftMessage, setAlertDraftMessage] = React.useState("");
+  const [alertDraftSeverity, setAlertDraftSeverity] =
+    React.useState<AlertSeverityType>("WARNING");
+  const [alertError, setAlertError] = React.useState<string | null>(null);
+  const [isSavingAlert, setIsSavingAlert] = React.useState(false);
+  const [busyAlertId, setBusyAlertId] = React.useState<string | null>(null);
+
   const activeDocuments: DocumentDTO[] =
     activeContext.type === "GRANT" && activeContext.grant
       ? activeContext.grant.documents ?? []
       : activeContext.type === "PROJECT" && activeContext.project
       ? activeContext.project.documents ?? []
       : [];
+
+  const contextAlerts: AlertDTO[] = React.useMemo(() => {
+    if (activeContext.type === "GRANT" && activeContext.grant) {
+      return sortAlerts(activeContext.grant.alerts ?? []);
+    }
+    if (activeContext.type === "PROJECT" && activeContext.project) {
+      return sortAlerts(activeContext.project.alerts ?? []);
+    }
+    return [];
+  }, [activeContext]);
+
+  const activeContextAlerts = React.useMemo(
+    () => contextAlerts.filter((a) => !a.isResolved),
+    [contextAlerts]
+  );
+
+  const resolvedContextAlerts = React.useMemo(
+    () => contextAlerts.filter((a) => a.isResolved),
+    [contextAlerts]
+  );
+
+  const highestContextSeverity = React.useMemo(
+    () => getHighestAlertSeverity(contextAlerts),
+    [contextAlerts]
+  );
+
+  // Alertas activas en proyectos vinculados a la subvención seleccionada
+  const linkedProjectAlerts = React.useMemo(() => {
+    if (activeContext.type !== "GRANT" || !activeContext.grant) return [];
+    const grantId = activeContext.grant.id;
+    const list: { project: ProjectDTO; alert: AlertDTO }[] = [];
+    for (const p of projects) {
+      if (!p.allocations.some((a) => a.grantId === grantId)) continue;
+      for (const alert of getActiveAlerts(p.alerts)) {
+        list.push({ project: p, alert });
+      }
+    }
+    return list.sort((a, b) => {
+      const sevDiff =
+        ALERT_SEVERITY_ORDER[a.alert.severity] -
+        ALERT_SEVERITY_ORDER[b.alert.severity];
+      if (sevDiff !== 0) return sevDiff;
+      return (
+        new Date(b.alert.createdAt).getTime() -
+        new Date(a.alert.createdAt).getTime()
+      );
+    });
+  }, [activeContext, projects]);
+
+  // Resumen global de alertas activas (para la vista GENERAL)
+  const allActiveAlerts = React.useMemo(() => {
+    const list: {
+      alert: AlertDTO;
+      entityType: "GRANT" | "PROJECT";
+      entityId: string;
+      entityName: string;
+      entitySubtitle: string;
+    }[] = [];
+
+    for (const g of grants) {
+      for (const alert of getActiveAlerts(g.alerts)) {
+        list.push({
+          alert,
+          entityType: "GRANT",
+          entityId: g.id,
+          entityName: g.title,
+          entitySubtitle: g.grantingBody,
+        });
+      }
+    }
+
+    for (const p of projects) {
+      for (const alert of getActiveAlerts(p.alerts)) {
+        list.push({
+          alert,
+          entityType: "PROJECT",
+          entityId: p.id,
+          entityName: p.name,
+          entitySubtitle: p.adminFileNumber,
+        });
+      }
+    }
+
+    return list.sort((a, b) => {
+      const sevDiff =
+        ALERT_SEVERITY_ORDER[a.alert.severity] -
+        ALERT_SEVERITY_ORDER[b.alert.severity];
+      if (sevDiff !== 0) return sevDiff;
+      return (
+        new Date(b.alert.createdAt).getTime() -
+        new Date(a.alert.createdAt).getTime()
+      );
+    });
+  }, [grants, projects]);
+
+  const criticalGlobalCount = React.useMemo(
+    () => allActiveAlerts.filter((item) => item.alert.severity === "CRITICAL").length,
+    [allActiveAlerts]
+  );
 
   const awardedGrantProjects = React.useMemo(() => {
     if (activeContext.type !== "GRANT" || !activeContext.grant) return [];
@@ -129,8 +309,106 @@ export function NotesColumn({
       setLastSavedTime(matchingNote?.updatedAt ?? null);
       setSaveState("IDLE");
       setIsDocsExpanded(false);
+      setIsAlertFormOpen(false);
+      setEditingAlertId(null);
+      setAlertDraftMessage("");
+      setAlertDraftSeverity("WARNING");
+      setAlertError(null);
+      setShowResolvedAlerts(false);
+      setIsAlertsExpanded(true);
     }
   }, [contextKey, matchingNote]);
+
+  const openNewAlertForm = () => {
+    setEditingAlertId(null);
+    setAlertDraftMessage("");
+    setAlertDraftSeverity("WARNING");
+    setAlertError(null);
+    setIsAlertsExpanded(true);
+    setIsAlertFormOpen(true);
+  };
+
+  const openEditAlertForm = (alert: AlertDTO) => {
+    setEditingAlertId(alert.id);
+    setAlertDraftMessage(alert.message);
+    setAlertDraftSeverity(alert.severity);
+    setAlertError(null);
+    setIsAlertsExpanded(true);
+    setIsAlertFormOpen(true);
+  };
+
+  const cancelAlertForm = () => {
+    setIsAlertFormOpen(false);
+    setEditingAlertId(null);
+    setAlertDraftMessage("");
+    setAlertDraftSeverity("WARNING");
+    setAlertError(null);
+  };
+
+  const handleSubmitAlertForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpsertAlert) return;
+    const trimmed = alertDraftMessage.trim();
+    if (!trimmed) {
+      setAlertError("Escriba el texto del mensaje de alerta.");
+      return;
+    }
+    setAlertError(null);
+    setIsSavingAlert(true);
+    try {
+      const res = await onUpsertAlert({
+        id: editingAlertId ?? undefined,
+        message: trimmed,
+        severity: alertDraftSeverity,
+        grantId: currentGrantId,
+        projectId: currentProjectId,
+      });
+      if (!res.success) {
+        setAlertError(res.error || "No se pudo guardar la alerta.");
+      } else {
+        cancelAlertForm();
+      }
+    } finally {
+      setIsSavingAlert(false);
+    }
+  };
+
+  const handleToggleAlert = async (alert: AlertDTO) => {
+    if (!onToggleAlertResolved) return;
+    setBusyAlertId(alert.id);
+    try {
+      const res = await onToggleAlertResolved({
+        alertId: alert.id,
+        isResolved: !alert.isResolved,
+        grantId: alert.grantId,
+        projectId: alert.projectId,
+      });
+      if (!res.success && res.error) {
+        setAlertError(res.error);
+      }
+    } finally {
+      setBusyAlertId(null);
+    }
+  };
+
+  const handleRemoveAlert = async (alert: AlertDTO) => {
+    if (!onDeleteAlert) return;
+    setBusyAlertId(alert.id);
+    try {
+      const res = await onDeleteAlert({
+        alertId: alert.id,
+        grantId: alert.grantId,
+        projectId: alert.projectId,
+      });
+      if (!res.success && res.error) {
+        setAlertError(res.error);
+      } else if (editingAlertId === alert.id) {
+        cancelAlertForm();
+      }
+    } finally {
+      setBusyAlertId(null);
+    }
+  };
 
   // Autoguardado con debounce de 1 segundo (1000ms)
   React.useEffect(() => {
@@ -305,6 +583,492 @@ export function NotesColumn({
           )}
         </div>
       </div>
+
+      {/* Mensajes de Alerta: Vista Global (todas las alertas activas) */}
+      {activeContext.type === "GENERAL" && (
+        <div
+          className={`shrink-0 border-b px-3 py-2 space-y-2 transition-colors ${
+            allActiveAlerts.length > 0
+              ? criticalGlobalCount > 0
+                ? "border-rose-200/90 bg-rose-50/55"
+                : "border-amber-200/90 bg-amber-50/55"
+              : "border-slate-200/70 bg-white/60"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAlertsExpanded((prev) => !prev)}
+              aria-expanded={isAlertsExpanded}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-700 hover:text-slate-900 transition-colors"
+              title={
+                isAlertsExpanded
+                  ? "Minimizar resumen de alertas activas"
+                  : "Desplegar resumen de alertas activas"
+              }
+            >
+              {allActiveAlerts.length > 0 ? (
+                isAlertsExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                )
+              ) : null}
+              {allActiveAlerts.length > 0 ? (
+                <BellRing
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    criticalGlobalCount > 0 ? "text-rose-600" : "text-amber-600"
+                  }`}
+                />
+              ) : (
+                <Bell className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              )}
+              <span className="truncate">
+                Alertas Activas ({allActiveAlerts.length})
+              </span>
+              {criticalGlobalCount > 0 && (
+                <span className="rounded-full border border-rose-300 bg-rose-100 px-1.5 py-0.2 text-[9px] font-bold normal-case tracking-normal text-rose-800">
+                  {criticalGlobalCount}{" "}
+                  {criticalGlobalCount === 1 ? "urgente" : "urgentes"}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {allActiveAlerts.length === 0 ? (
+            <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+              <span>Sin alertas activas en subvenciones ni proyectos.</span>
+            </p>
+          ) : (
+            isAlertsExpanded && (
+              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                {allActiveAlerts.map(
+                  ({ alert, entityType, entityId, entityName }) => {
+                    const meta = ALERT_SEVERITY_META[alert.severity];
+                    return (
+                      <div
+                        key={alert.id}
+                        className={`rounded-lg border border-l-[3px] px-2.5 py-2 text-[11px] shadow-2xs transition-colors ${meta.containerClass}`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (entityType === "GRANT") {
+                                onSelectGrant?.(entityId);
+                              } else {
+                                onSelectProject?.(entityId);
+                              }
+                            }}
+                            className="min-w-0 flex-1 text-left group"
+                            title={`Ir a ${
+                              entityType === "GRANT" ? "la subvención" : "el proyecto"
+                            }: ${entityName}`}
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <SeverityIcon
+                                severity={alert.severity}
+                                className="h-3 w-3 shrink-0"
+                              />
+                              <span
+                                className={`rounded border px-1 py-0 text-[9px] font-bold uppercase ${meta.badgeClass}`}
+                              >
+                                {meta.shortLabel}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold opacity-80">
+                                {entityType === "GRANT" ? (
+                                  <Landmark className="h-2.5 w-2.5 shrink-0" />
+                                ) : (
+                                  <FolderKanban className="h-2.5 w-2.5 shrink-0" />
+                                )}
+                                {entityType === "GRANT" ? "Subvención" : "Proyecto"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] font-semibold truncate group-hover:underline">
+                              {entityName}
+                            </p>
+                            <p className="mt-1 text-[11px] leading-snug whitespace-pre-wrap break-words">
+                              {alert.message}
+                            </p>
+                          </button>
+
+                          {onToggleAlertResolved && (
+                            <button
+                              type="button"
+                              disabled={busyAlertId === alert.id}
+                              onClick={() => handleToggleAlert(alert)}
+                              className="shrink-0 rounded p-1 opacity-70 hover:bg-white/70 hover:opacity-100 disabled:opacity-40"
+                              title="Marcar alerta como resuelta"
+                              aria-label="Marcar alerta como resuelta"
+                            >
+                              <Check className="h-3.5 w-3.5 text-emerald-700" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Mensajes de Alerta Contextuales (Subvención o Proyecto seleccionado) */}
+      {activeContext.type !== "GENERAL" && (
+        <div
+          className={`shrink-0 border-b px-3 py-2 space-y-2 transition-colors ${
+            activeContextAlerts.length > 0
+              ? highestContextSeverity === "CRITICAL"
+                ? "border-rose-200/90 bg-rose-50/55"
+                : highestContextSeverity === "WARNING"
+                ? "border-amber-200/90 bg-amber-50/55"
+                : "border-sky-200/90 bg-sky-50/55"
+              : "border-slate-200/70 bg-white/60"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAlertsExpanded((prev) => !prev)}
+              aria-expanded={isAlertsExpanded}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-700 hover:text-slate-900 transition-colors"
+              title={
+                isAlertsExpanded
+                  ? "Minimizar alertas"
+                  : "Desplegar alertas"
+              }
+            >
+              {isAlertsExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              )}
+              {activeContextAlerts.length > 0 ? (
+                <BellRing
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    highestContextSeverity
+                      ? ALERT_SEVERITY_META[highestContextSeverity].iconClass
+                      : "text-amber-600"
+                  }`}
+                />
+              ) : (
+                <Bell className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              )}
+              <span className="truncate">
+                Alertas ({activeContextAlerts.length})
+              </span>
+              {resolvedContextAlerts.length > 0 && (
+                <span className="text-[10px] font-medium normal-case tracking-normal text-slate-400">
+                  · {resolvedContextAlerts.length} res.
+                </span>
+              )}
+            </button>
+
+            {onUpsertAlert && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isAlertFormOpen && !editingAlertId) {
+                    cancelAlertForm();
+                  } else {
+                    openNewAlertForm();
+                  }
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                title={`Añadir mensaje de alerta a ${
+                  activeContext.type === "GRANT" ? "esta subvención" : "este proyecto"
+                }`}
+              >
+                {isAlertFormOpen && !editingAlertId ? (
+                  <>
+                    <X className="h-3 w-3" />
+                    Cerrar
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3 w-3" />
+                    Añadir alerta
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          {alertError && (
+            <p className="rounded bg-rose-50 px-2 py-1 text-[10px] text-rose-700 border border-rose-200">
+              {alertError}
+            </p>
+          )}
+
+          {/* Formulario rápido inline para crear o editar alerta */}
+          {isAlertFormOpen && onUpsertAlert && (
+            <form
+              onSubmit={handleSubmitAlertForm}
+              className="rounded-lg border border-slate-200/90 bg-white p-2.5 space-y-2 shadow-2xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                  {editingAlertId ? "Editar alerta" : "Nuevo mensaje de alerta"}
+                </span>
+                <div className="flex items-center gap-1">
+                  {ALERT_SEVERITY_OPTIONS.map((opt) => {
+                    const isSelected = alertDraftSeverity === opt.value;
+                    const meta = ALERT_SEVERITY_META[opt.value];
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAlertDraftSeverity(opt.value)}
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] transition-colors ${
+                          isSelected
+                            ? meta.pillActiveClass
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <textarea
+                value={alertDraftMessage}
+                onChange={(e) => setAlertDraftMessage(e.target.value)}
+                rows={2}
+                placeholder={
+                  activeContext.type === "GRANT"
+                    ? "Ej: Plazo de justificación próximo, subsanación pendiente, remanente sin asignar..."
+                    : "Ej: Falta informe de Intervención, prórroga de ejecución, adjudicación pendiente..."
+                }
+                className="w-full resize-none rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                autoFocus
+              />
+
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={cancelAlertForm}
+                  disabled={isSavingAlert}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingAlert || !alertDraftMessage.trim()}
+                  className="pastel-accent-bg inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                >
+                  {isSavingAlert ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  {editingAlertId ? "Actualizar" : "Guardar alerta"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {isAlertsExpanded && (
+            <div className="space-y-2">
+              {activeContextAlerts.length === 0 && !isAlertFormOpen ? (
+                <p className="text-[11px] text-slate-400 italic">
+                  Sin alertas activas en{" "}
+                  {activeContext.type === "GRANT"
+                    ? "esta subvención."
+                    : "este proyecto."}
+                </p>
+              ) : (
+                activeContextAlerts.length > 0 && (
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+                    {activeContextAlerts.map((alert) => {
+                      const meta = ALERT_SEVERITY_META[alert.severity];
+                      const isBusy = busyAlertId === alert.id;
+                      return (
+                        <div
+                          key={alert.id}
+                          className={`rounded-lg border border-l-[3px] px-2.5 py-2 text-[11px] shadow-2xs ${meta.containerClass}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <SeverityIcon
+                                severity={alert.severity}
+                                className="h-3.5 w-3.5 shrink-0"
+                              />
+                              <span
+                                className={`rounded border px-1.5 py-0 text-[9px] font-bold uppercase ${meta.badgeClass}`}
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="text-[10px] opacity-65 truncate">
+                                {formatDate(alert.createdAt)}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {onToggleAlertResolved && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleToggleAlert(alert)}
+                                  className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
+                                  title="Marcar como resuelta"
+                                  aria-label="Marcar como resuelta"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-700" />
+                                </button>
+                              )}
+                              {onUpsertAlert && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => openEditAlertForm(alert)}
+                                  className="rounded p-1 opacity-75 hover:bg-white/80 hover:opacity-100 disabled:opacity-40"
+                                  title="Editar mensaje de alerta"
+                                  aria-label="Editar mensaje de alerta"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                </button>
+                              )}
+                              {onDeleteAlert && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRemoveAlert(alert)}
+                                  className="rounded p-1 opacity-75 hover:bg-rose-100 hover:text-rose-700 hover:opacity-100 disabled:opacity-40"
+                                  title="Eliminar alerta"
+                                  aria-label="Eliminar alerta"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="mt-1 leading-snug whitespace-pre-wrap break-words">
+                            {alert.message}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              )}
+
+              {/* Alertas activas en proyectos vinculados (solo cuando se visualiza una Subvención) */}
+              {activeContext.type === "GRANT" && linkedProjectAlerts.length > 0 && (
+                <div className="rounded-lg border border-slate-200/80 bg-white/80 px-2.5 py-1.5 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1">
+                    <FolderKanban className="h-3 w-3 text-slate-500" />
+                    Alertas en proyectos vinculados ({linkedProjectAlerts.length})
+                  </p>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {linkedProjectAlerts.map(({ project, alert }) => {
+                      const meta = ALERT_SEVERITY_META[alert.severity];
+                      return (
+                        <button
+                          key={alert.id}
+                          type="button"
+                          onClick={() => onSelectProject?.(project.id)}
+                          className="flex w-full items-start gap-1.5 rounded border border-slate-200/70 bg-white px-2 py-1 text-left text-[10px] hover:bg-slate-50 transition-colors"
+                          title={`Abrir proyecto: ${project.name}`}
+                        >
+                          <span
+                            className={`mt-1 h-2 w-2 shrink-0 rounded-full ${meta.dotClass}`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-semibold text-slate-800 truncate">
+                              {project.name}
+                            </span>
+                            <span className="block text-slate-600 line-clamp-2">
+                              {alert.message}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Alertas resueltas (colapsables) */}
+              {resolvedContextAlerts.length > 0 && (
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowResolvedAlerts((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    {showResolvedAlerts ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                    {showResolvedAlerts
+                      ? "Ocultar alertas resueltas"
+                      : `Ver ${resolvedContextAlerts.length} ${
+                          resolvedContextAlerts.length === 1
+                            ? "alerta resuelta"
+                            : "alertas resueltas"
+                        }`}
+                  </button>
+
+                  {showResolvedAlerts && (
+                    <div className="mt-1.5 space-y-1 max-h-32 overflow-y-auto pr-0.5">
+                      {resolvedContextAlerts.map((alert) => {
+                        const isBusy = busyAlertId === alert.id;
+                        return (
+                          <div
+                            key={alert.id}
+                            className="flex items-start justify-between gap-2 rounded-md border border-slate-200/80 bg-slate-50/90 px-2 py-1.5 text-[10px] text-slate-500"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="line-through break-words">
+                                {alert.message}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {onToggleAlertResolved && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleToggleAlert(alert)}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40"
+                                  title="Reabrir alerta"
+                                  aria-label="Reabrir alerta"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                </button>
+                              )}
+                              {onDeleteAlert && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRemoveAlert(alert)}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                                  title="Eliminar alerta"
+                                  aria-label="Eliminar alerta"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Seguimiento de Adjudicación de Contrato */}
       {activeContext.type === "PROJECT" &&

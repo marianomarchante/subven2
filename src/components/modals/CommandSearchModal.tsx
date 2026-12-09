@@ -44,7 +44,10 @@ export function CommandSearchModal({
         g.title.toLowerCase().includes(normalized) ||
         g.grantingBody.toLowerCase().includes(normalized) ||
         g.status.toLowerCase().includes(normalized) ||
-        (g.revenueBudgetApp ?? "").toLowerCase().includes(normalized)
+        (g.revenueBudgetApp ?? "").toLowerCase().includes(normalized) ||
+        (g.alerts ?? []).some((a) =>
+          a.message.toLowerCase().includes(normalized)
+        )
     );
   }, [grants, normalized, tab]);
 
@@ -60,7 +63,10 @@ export function CommandSearchModal({
         (p.expenseBudgetApp ?? "").toLowerCase().includes(normalized) ||
         (p.contractorName ?? "").toLowerCase().includes(normalized) ||
         (p.contractorCif ?? "").toLowerCase().includes(normalized) ||
-        (p.awardResolutionNumber ?? "").toLowerCase().includes(normalized)
+        (p.awardResolutionNumber ?? "").toLowerCase().includes(normalized) ||
+        (p.alerts ?? []).some((a) =>
+          a.message.toLowerCase().includes(normalized)
+        )
     );
   }, [projects, normalized, tab]);
 

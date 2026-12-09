@@ -1,103 +1,149 @@
-# SIGESUB · Sistema Institucional de Gestión y Trazabilidad de Subvenciones Públicas
+# SIGESUB (`Subven2`) · Sistema Institucional de Gestión y Trazabilidad de Subvenciones Públicas
 
-Aplicación web full-stack desarrollada con **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, **Shadcn/UI**, **`@dnd-kit`** y **Prisma ORM** sobre **PostgreSQL**, diseñada para la gestión, control presupuestario y trazabilidad de subvenciones concedidas, proyectos y expedientes vinculados (`Expediente Administrativo` y `Expediente de Modificación Presupuestaria`).
+Aplicación web full-stack desarrollada con **Next.js 15 (App Router)**, **TypeScript**, **React 19**, **Tailwind CSS**, **`@dnd-kit`**, **Prisma ORM** sobre **PostgreSQL**, **Google Gemini API** y **`pdf-lib`**, diseñada para la gestión integral, control presupuestario y trazabilidad de subvenciones concedidas, proyectos, adjudicaciones, alertas y expedientes vinculados.
+
+> **¿Vas a retomar el desarrollo desde otro equipo o con un asistente de IA?**  
+> Consulta también **[AGENTS.md](./AGENTS.md)**, donde está documentada al detalle toda la arquitectura interna, modelo de datos, reglas de negocio, rutas API y convenciones del proyecto.
 
 ---
 
-## 1. Estructura del Proyecto
+## 1. Funcionalidades Principales
+
+- **Gestión de Subvenciones (Columna Izquierda — 30%)**:
+  - Alta, edición, borrado protegido (avisa si hay proyectos vinculados) y reordenación por prioridad mediante **Drag & Drop**.
+  - Cálculo automático de importe asignado, disponible y porcentaje comprometido, alerta visual de plazos de justificación y aplicación presupuestaria de ingresos (`revenueBudgetApp`).
+  - Buscador y filtros por estado, saldo y organismo otorgante.
+- **Gestión de Proyectos y Expedientes (Columna Central — 45%)**:
+  - Relación **N:M** con subvenciones + aportación de fondos propios con **validación de cuadre presupuestario al 100%** en tiempo real y en servidor.
+  - Trazabilidad de `Expediente Administrativo`, `Expediente de Modificación Presupuestaria` y aplicación presupuestaria de gastos (`expenseBudgetApp`).
+  - **Seguimiento de adjudicación de contratos** (contratista, CIF, importe, fecha y resolución/decreto) e indicadores rápidos en tarjeta (`A` Adjudicado, `G` Generación de Crédito y contador de alertas).
+- **Vista Lateral Derecha Contextual (Columna Derecha — 25%)**:
+  - **Mensajes de Alerta** en subvenciones y proyectos con severidad (`Urgente`, `Aviso`, `Informativa`), creación/edición inline, resolución/reapertura, borrado, alertas de proyectos vinculados al seleccionar una subvención y **panel global de alertas activas** en la vista general.
+  - **Bloc de Notas Contextual** (global del organismo, por subvención o por proyecto) con autoguardado (debounce 1s).
+  - **Documentación PDF Adjunta** desplegable con subida directa, vista previa en navegador, descarga y eliminación segura.
+- **Importación Inteligente de PDFs con IA (Google Gemini)**:
+  - Subida de resoluciones, convenios o decretos en PDF, detección de coincidencias con registros ya existentes, revisión previa y autorización explícita antes de modificar expedientes abiertos.
+- **Generador de Expedientes de Modificación Presupuestaria (Generación de Crédito)**:
+  - Genera automáticamente los 4 PDFs oficiales (`Providencia/Memoria de Alcaldía`, `Informe de Secretaría`, `Informe de Intervención` y `Resolución/Decreto de Alcaldía`) sobre la plantilla `modeloDocumento.pdf` y los adjunta al expediente.
+- **Experiencia de Usuario**:
+  - Buscador unificado global (`Ctrl+K` / `Cmd+K`), 5 paletas visuales en tonos pastel persistidas en `localStorage`, y **modo demostración interactiva** automático si no hay PostgreSQL conectado.
+
+---
+
+## 2. Estructura del Proyecto
 
 ```text
 Subven2/
+├── AGENTS.md                           # Documentación técnica completa de arquitectura para IA y devs
+├── README.md                           # Esta guía de inicio y despliegue
+├── modeloDocumento.pdf                 # Plantilla PDF institucional base para modificaciones presupuestarias
 ├── prisma/
-│   ├── schema.prisma                   # Esquema relacional PostgreSQL (Grant, Project, ProjectGrant, Note)
-│   └── seed.ts                         # Datos realistas de la Administración Pública española (PRTR, FEDER, POS, ENS)
+│   ├── schema.prisma                   # Esquema PostgreSQL: Grant, Project, ProjectGrant, Note, Alert, Document...
+│   └── seed.ts                         # Datos iniciales realistas (admite --if-empty)
 ├── src/
-│   ├── actions/
-│   │   └── subvenciones.ts             # Server Actions: CRUD completo, validaciones presupuestarias y orden Drag & Drop
+│   ├── actions/subvenciones.ts         # Server Actions: carga dashboard, CRUD grants/projects/notes/alerts, D&D
 │   ├── app/
-│   │   ├── globals.css                 # Estilos base Tailwind CSS y scrollbars institucionales
-│   │   ├── layout.tsx                  # Root Layout en español
-│   │   └── page.tsx                    # Server Component principal que hidrata el Dashboard
+│   │   ├── page.tsx                    # Server Component principal (force-dynamic)
+│   │   ├── layout.tsx / globals.css    # Layout base y variables de las 5 paletas pastel
+│   │   └── api/
+│   │       ├── health/                 # Healthcheck de aplicación y PostgreSQL
+│   │       ├── documents/              # Subida directa, visualización/descarga y borrado de PDFs
+│   │       ├── pdf/                    # Análisis con Gemini (analyze) y confirmación (commit)
+│   │       └── budget-modification/    # Generación de los 4 PDFs de generación de crédito
 │   ├── components/
-│   │   ├── dashboard/
-│   │   │   ├── DashboardClient.tsx     # Coordinador de estado optimista y layout h-screen de 3 columnas
-│   │   │   ├── HeaderGlobal.tsx        # Cabecera con doble buscador rápido, atajo Cmd+K y acciones rápidas
-│   │   │   ├── GrantsColumn.tsx        # Columna izquierda (30%) con Drag & Drop (@dnd-kit/sortable)
-│   │   │   ├── ProjectsColumn.tsx      # Columna central (45%) con desglose N:M y badges de expedientes
-│   │   │   └── NotesColumn.tsx         # Columna derecha (25%) con bloc contextual y autoguardado (debounce 1s)
-│   │   ├── modals/
-│   │   │   ├── GrantModal.tsx          # Modal de creación/edición de subvenciones
-│   │   │   ├── DeleteGrantDialog.tsx   # Control de seguridad en borrado con advertencia de proyectos vinculados
-│   │   │   ├── ProjectModal.tsx        # Modal de proyectos con control presupuestario en tiempo real
-│   │   │   └── CommandSearchModal.tsx  # Buscador global instantáneo (Ctrl+K / Cmd+K)
-│   │   └── ui/                         # Componentes UI estilo Shadcn (Button, Badge, Input, Textarea, Modal, Progress)
-│   ├── lib/
-│   │   ├── prisma.ts                   # Singleton de PrismaClient
-│   │   ├── utils.ts                    # Formateadores de moneda (EUR), fechas y cálculo de vencimientos
-│   │   └── fallback-data.ts            # Datos iniciales de respaldo si PostgreSQL aún no está conectado
-│   └── types/
-│       └── domain.ts                   # Tipado estricto de DTOs y contratos de Server Actions
-├── Dockerfile                          # Imagen multi-etapa (Node 20 Alpine, modo standalone, usuario no-root)
-├── docker-compose.yml                  # Orquestación lista para producción (PostgreSQL 16 + App + Healthcheck)
-├── docker-entrypoint.sh                # Script de arranque: aplica esquema Prisma y seed inicial si la BD está vacía
-├── desplegar.bat                       # Script automatizado para Windows (Docker Compose o Desarrollo Local)
-├── .dockerignore
-├── .env.example                        # Plantilla de variables de entorno
-├── next.config.ts
-├── package.json
-├── tailwind.config.ts
-└── tsconfig.json
+│   │   ├── dashboard/                  # DashboardClient, HeaderGlobal, GrantsColumn, ProjectsColumn, NotesColumn
+│   │   ├── modals/                     # GrantModal, ProjectModal, AlertsFieldSection, PdfImportModal, BudgetModModal...
+│   │   └── ui/                         # Componentes UI reutilizables (Button, Badge, Input, Textarea, Modal, Progress)
+│   ├── lib/                            # prisma, alerts, project-indicators, themes, uploads, gemini-pdf, budget-mod-pdf, fallback-data, utils
+│   └── types/domain.ts                 # DTOs e interfaces compartidas
+├── scripts/                            # Scripts Linux para servidor (init-server-env, caddy, backup-db, import-db, backup-github)
+├── Dockerfile                          # Imagen Node 20 Alpine (Next.js standalone)
+├── docker-compose.yml                  # PostgreSQL 15 + App (puerto 3003 -> 3000) + volúmenes persistentes
+├── docker-entrypoint.sh                # Arranque contenedor: prisma db push + seed opcional + server.js
+├── desplegar.bat                       # Despliegue automatizado local en Windows (docker / local / stop)
+├── desplegar-servidor.bat              # Despliegue remoto SSH/SCP al servidor de producción + backup GitHub
+├── migrar-datos-bd.bat                 # Migración de volcado SQL al servidor
+├── .env.example                        # Plantilla de variables para desarrollo local
+└── .env.production.example             # Plantilla de variables para producción
 ```
 
 ---
 
-## 2. Ejecución Automatizada en Windows (`desplegar.bat`)
+## 3. Puesta en Marcha tras Clonar desde GitHub en Otro Equipo
 
-Puede iniciar o desplegar el sistema completo ejecutando el script por lotes incluido en la raíz del proyecto:
-
-```cmd
-.\desplegar.bat
-```
-
-También admite ejecución directa por parámetro sin menú interactivo:
-* `desplegar.bat docker` → Genera `.env` (si no existe), compila y levanta PostgreSQL 16 + Next.js 15 en producción con `docker compose up -d --build` y abre `http://localhost:3000`.
-* `desplegar.bat local` → Ejecuta `npm install`, `npx prisma generate`, `npx prisma db push`, `npm run db:seed` e inicia `npm run dev`.
-* `desplegar.bat stop` → Detiene los contenedores de producción (`docker compose down`).
-
----
-
-## 3. Despliegue en Producción con Docker y Docker Compose
-
-El proyecto incluye un [Dockerfile](file:///c:/Users/mariano/Documents/AntiG/Subven2/Dockerfile) multi-etapa optimizado con salida `standalone` de Next.js 15 y un [docker-compose.yml](file:///c:/Users/mariano/Documents/AntiG/Subven2/docker-compose.yml) que levanta PostgreSQL 16 con volumen persistente y healthcheck:
+### Opción A — Desarrollo local (Node.js 20+)
 
 ```bash
-# 1. Crear archivo .env a partir de la plantilla
+# 1. Clonar e instalar dependencias
+git clone <URL_DEL_REPOSITORIO>
+cd Subven2
+npm install
+
+# 2. Crear archivo de entorno (ajustar DATABASE_URL y, si se usa IA, GEMINI_API_KEY)
 cp .env.example .env
 
-# 2. Construir y levantar la infraestructura completa en segundo plano
+# 3. Generar cliente Prisma y sincronizar esquema con PostgreSQL
+npx prisma generate
+npx prisma db push
+
+# 4. (Opcional) Cargar datos de demostración iniciales
+npm run db:seed
+
+# 5. Iniciar en desarrollo
+npm run dev
+```
+
+La aplicación estará disponible en `http://localhost:3000`.  
+*Nota: Si aún no tienes PostgreSQL corriendo, la aplicación arrancará igualmente en **Modo Demostración Interactiva** usando datos locales en memoria.*
+
+### Opción B — Docker Compose (Local o Producción)
+
+```bash
+# 1. Crear .env a partir de la plantilla y definir POSTGRES_PASSWORD
+cp .env.example .env
+
+# 2. Construir y levantar PostgreSQL + App en segundo plano
 docker compose up -d --build
 
-# 3. Consultar logs de inicialización (migración automática + seed inicial)
+# 3. Ver logs de arranque (aplica prisma db push automáticamente)
 docker compose logs -f app
 ```
 
+Por defecto se expone la aplicación en `http://localhost:3003` (configurable con `APP_HTTP_PORT`) y PostgreSQL en `127.0.0.1:5435` (`POSTGRES_LOCAL_PORT`).
+
+### Opción C — Scripts Automatizados en Windows
+
+- **Local / Docker en tu PC**:
+  ```cmd
+  .\desplegar.bat          :: Menú interactivo
+  .\desplegar.bat docker   :: Levanta Docker Compose
+  .\desplegar.bat local    :: Instala dependencias, sincroniza BD y ejecuta npm run dev
+  .\desplegar.bat stop     :: Detiene los contenedores
+  ```
+- **Despliegue al servidor remoto (Docker + Caddy)**:
+  ```cmd
+  .\desplegar-servidor.bat
+  ```
+  *(Opcionalmente crea un archivo `.env.deploy` local —ignorado por Git— para personalizar `SERVER_USER`, `SERVER_IP`, `REMOTE_DIR`, `APP_HTTP_PORT` y `PUBLIC_URL`.)*
+
 ---
 
-## 4. Configuración Manual de PostgreSQL (`DATABASE_URL`) y Migraciones
+## 4. Variables de Entorno Principales
 
-Si desea ejecutar la aplicación directamente sobre el sistema anfitrión sin contenedores:
+| Variable | Uso | Ejemplo / Defecto |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Conexión PostgreSQL (local) | `postgresql://postgres:password123@localhost:5435/subven2_db?schema=public` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales PostgreSQL (Docker) | `postgres` / *(definir)* / `subven2_db` |
+| `APP_HTTP_PORT` / `POSTGRES_LOCAL_PORT` | Puertos publicados en el host | `3003` / `5435` |
+| `AUTO_SEED` | Seed automático al arrancar Docker si BD vacía | `false` |
+| `UPLOADS_DIR` | Carpeta persistente para PDFs | `./uploads` (`/app/uploads` en Docker) |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | Extracción de PDFs con IA | *(tu API key)* / `gemini-3.5-flash-lite` |
+| `ORGANIZATION_NAME` / `ORGANIZATION_CIF` | Datos del organismo titular | `Ayuntamiento de Villarta de San Juan` / `P1309700A` |
 
-```bash
-# 1. Instalar dependencias
-npm install
+---
 
-# 2. Configurar DATABASE_URL en .env
-cp .env.example .env
+## 5. Scripts de Mantenimiento de Base de Datos (Servidor)
 
-# 3. Ejecutar las migraciones de Prisma y poblar datos iniciales (seed.ts)
-npx prisma migrate dev --name init_subvenciones_schema
-npm run db:seed
-
-# 4. Iniciar servidor de desarrollo
-npm run dev
-```
+- **Copia de seguridad SQL**: `bash scripts/backup-db.sh` (crea volcado en `backups/`).
+- **Restauración de volcado SQL**: `bash scripts/import-db.sh /ruta/al/volcado.sql` (crea copia previa de seguridad automáticamente antes de restaurar).
+- **Salud del sistema**: `GET /api/health`.

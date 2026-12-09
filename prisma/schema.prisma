@@ -20,6 +20,12 @@ enum ProjectStatus {
   FINALIZADO
 }
 
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
 model Grant {
   id                    String         @id @default(uuid()) @db.Uuid
   title                 String
@@ -35,6 +41,7 @@ model Grant {
 
   projectGrants         ProjectGrant[]
   notes                 Note[]
+  alerts                Alert[]
   documents             GrantDocument[]
 
   @@index([displayOrder])
@@ -63,6 +70,7 @@ model Project {
 
   projectGrants       ProjectGrant[]
   notes               Note[]
+  alerts              Alert[]
   documents           ProjectDocument[]
 
   @@index([adminFileNumber])
@@ -102,6 +110,25 @@ model Note {
   @@index([grantId])
   @@index([projectId])
   @@map("notes")
+}
+
+model Alert {
+  id         String        @id @default(uuid()) @db.Uuid
+  message    String        @db.Text
+  severity   AlertSeverity @default(WARNING)
+  isResolved Boolean       @default(false)
+  grantId    String?       @db.Uuid
+  projectId  String?       @db.Uuid
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  grant      Grant?        @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  project    Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@index([projectId])
+  @@index([isResolved])
+  @@map("alerts")
 }
 
 model Document {

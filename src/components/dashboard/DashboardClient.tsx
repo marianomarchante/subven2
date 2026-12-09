@@ -3,22 +3,28 @@
 import * as React from "react";
 import { Database } from "lucide-react";
 import {
+  AlertDTO,
   DashboardInitialData,
   GrantDTO,
   GrantStatusType,
   NoteDTO,
   ProjectDTO,
+  UpsertAlertInput,
   UpsertGrantInput,
   UpsertProjectInput,
 } from "@/types/domain";
 import {
+  deleteAlertAction,
   deleteGrantAction,
   deleteProjectAction,
   reorderGrantsAction,
   saveNoteAction,
+  toggleAlertResolvedAction,
+  upsertAlertAction,
   upsertGrantAction,
   upsertProjectAction,
 } from "@/actions/subvenciones";
+import { sortAlerts } from "@/lib/alerts";
 import { HeaderGlobal } from "@/components/dashboard/HeaderGlobal";
 import { GrantsColumn } from "@/components/dashboard/GrantsColumn";
 import { ProjectsColumn } from "@/components/dashboard/ProjectsColumn";
@@ -261,7 +267,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         (g.revenueBudgetApp ?? "").toLowerCase().includes(q) ||
         (g.documents ?? []).some((d) =>
           d.originalName.toLowerCase().includes(q)
-        );
+        ) ||
+        (g.alerts ?? []).some((a) => a.message.toLowerCase().includes(q));
       return matchesStatus && matchesBody && matchesBalance && matchesQuery;
     });
   }, [grants, grantSearch, grantStatusFilter, grantBodyFilter, grantBalanceFilter]);
@@ -295,7 +302,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         (p.awardResolutionNumber ?? "").toLowerCase().includes(q) ||
         (p.documents ?? []).some((d) =>
           d.originalName.toLowerCase().includes(q)
-        );
+        ) ||
+        (p.alerts ?? []).some((a) => a.message.toLowerCase().includes(q));
       return (
         matchesGrant &&
         matchesStatus &&
@@ -401,14 +409,44 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   // CRUD Subvención
   const handleUpsertGrant = async (input: UpsertGrantInput) => {
     let createdId: string | undefined;
+    let persistedAlerts: AlertDTO[] | undefined;
     if (!isFallbackMode) {
       const res = await upsertGrantAction(input);
       if (!res.success) return res;
       createdId = res.data?.id;
+      persistedAlerts = res.data?.alerts;
     }
 
     const nowIso = new Date().toISOString();
     let nextGrantsList: GrantDTO[];
+
+    const buildLocalGrantAlerts = (
+      grantId: string,
+      existingAlerts: AlertDTO[]
+    ): AlertDTO[] => {
+      if (persistedAlerts) return persistedAlerts;
+      if (!Array.isArray(input.alerts)) return existingAlerts;
+      const existingById = new Map(existingAlerts.map((a) => [a.id, a]));
+      return sortAlerts(
+        input.alerts
+          .map((item) => {
+            const msg = item.message.trim();
+            if (!msg) return null;
+            const prev = item.id ? existingById.get(item.id) : undefined;
+            return {
+              id: prev?.id ?? item.id ?? crypto.randomUUID(),
+              message: msg,
+              severity: item.severity,
+              isResolved: Boolean(item.isResolved),
+              grantId,
+              projectId: null,
+              createdAt: prev?.createdAt ?? nowIso,
+              updatedAt: nowIso,
+            } as AlertDTO;
+          })
+          .filter(Boolean) as AlertDTO[]
+      );
+    };
 
     if (input.id) {
       nextGrantsList = grants.map((g) =>
@@ -425,12 +463,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
               status: input.status,
               revenueBudgetApp: input.revenueBudgetApp?.trim().slice(0, 12) || null,
               updatedAt: nowIso,
+              alerts: buildLocalGrantAlerts(g.id, g.alerts ?? []),
             }
           : g
       );
     } else {
+      const newGrantId = createdId ?? crypto.randomUUID();
       const newGrant: GrantDTO = {
-        id: createdId ?? crypto.randomUUID(),
+        id: newGrantId,
         title: input.title,
         grantingBody: input.grantingBody,
         totalAmount: input.totalAmount,
@@ -446,6 +486,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         updatedAt: nowIso,
         allocations: [],
         documents: [],
+        alerts: buildLocalGrantAlerts(newGrantId, []),
       };
       nextGrantsList = [...grants, newGrant];
     }
@@ -484,10 +525,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   // CRUD Proyecto
   const handleUpsertProject = async (input: UpsertProjectInput) => {
     let savedId: string | undefined;
+    let persistedAlerts: AlertDTO[] | undefined;
     if (!isFallbackMode) {
       const res = await upsertProjectAction(input);
       if (!res.success) return res;
       savedId = res.data?.id;
+      persistedAlerts = res.data?.alerts;
     }
 
     const nowIso = new Date().toISOString();
@@ -495,6 +538,34 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     const existingProject = input.id
       ? projects.find((p) => p.id === input.id)
       : undefined;
+
+    const existingAlerts = existingProject?.alerts ?? [];
+    const nextProjectAlerts: AlertDTO[] = persistedAlerts
+      ? persistedAlerts
+      : Array.isArray(input.alerts)
+      ? (() => {
+          const existingById = new Map(existingAlerts.map((a) => [a.id, a]));
+          return sortAlerts(
+            input.alerts
+              .map((item) => {
+                const msg = item.message.trim();
+                if (!msg) return null;
+                const prev = item.id ? existingById.get(item.id) : undefined;
+                return {
+                  id: prev?.id ?? item.id ?? crypto.randomUUID(),
+                  message: msg,
+                  severity: item.severity,
+                  isResolved: Boolean(item.isResolved),
+                  grantId: null,
+                  projectId,
+                  createdAt: prev?.createdAt ?? nowIso,
+                  updatedAt: nowIso,
+                } as AlertDTO;
+              })
+              .filter(Boolean) as AlertDTO[]
+          );
+        })()
+      : existingAlerts;
 
     const mappedAllocations: ProjectDTO["allocations"] = input.allocations.map(
       (a) => {
@@ -538,6 +609,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       updatedAt: nowIso,
       allocations: mappedAllocations,
       documents: existingProject?.documents ?? [],
+      alerts: nextProjectAlerts,
     };
 
     const nextProjectsList = input.id
@@ -633,6 +705,186 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       });
 
       return { success: true, updatedAt: nowIso };
+    },
+    [isFallbackMode]
+  );
+
+  // Gestión de Alertas en Subvenciones y Proyectos (Panel Derecho)
+  const handleUpsertAlert = React.useCallback(
+    async (payload: UpsertAlertInput) => {
+      const trimmed = payload.message.trim();
+      if (!trimmed) {
+        return { success: false, error: "El mensaje de alerta no puede estar vacío." };
+      }
+
+      const nowIso = new Date().toISOString();
+      let savedAlert: AlertDTO;
+
+      if (!isFallbackMode) {
+        const res = await upsertAlertAction({ ...payload, message: trimmed });
+        if (!res.success || !res.data) {
+          return {
+            success: false,
+            error: res.error || "No se pudo guardar el mensaje de alerta.",
+          };
+        }
+        savedAlert = res.data;
+      } else {
+        savedAlert = {
+          id: payload.id ?? crypto.randomUUID(),
+          message: trimmed,
+          severity: payload.severity,
+          isResolved: false,
+          grantId: payload.grantId,
+          projectId: payload.projectId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+      }
+
+      const mergeAlertList = (current: AlertDTO[] = []): AlertDTO[] => {
+        const exists = current.some((a) => a.id === savedAlert.id);
+        const updated = exists
+          ? current.map((a) =>
+              a.id === savedAlert.id
+                ? {
+                    ...a,
+                    message: savedAlert.message,
+                    severity: savedAlert.severity,
+                    isResolved: savedAlert.isResolved,
+                    updatedAt: savedAlert.updatedAt,
+                  }
+                : a
+            )
+          : [savedAlert, ...current];
+        return sortAlerts(updated);
+      };
+
+      if (savedAlert.grantId) {
+        setGrants((prev) =>
+          prev.map((g) =>
+            g.id === savedAlert.grantId
+              ? { ...g, alerts: mergeAlertList(g.alerts) }
+              : g
+          )
+        );
+      }
+      if (savedAlert.projectId) {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === savedAlert.projectId
+              ? { ...p, alerts: mergeAlertList(p.alerts) }
+              : p
+          )
+        );
+      }
+
+      return { success: true };
+    },
+    [isFallbackMode]
+  );
+
+  const handleToggleAlertResolved = React.useCallback(
+    async (payload: {
+      alertId: string;
+      isResolved: boolean;
+      grantId: string | null;
+      projectId: string | null;
+    }) => {
+      const nowIso = new Date().toISOString();
+
+      if (!isFallbackMode) {
+        const res = await toggleAlertResolvedAction(
+          payload.alertId,
+          payload.isResolved
+        );
+        if (!res.success) {
+          return {
+            success: false,
+            error: res.error || "No se pudo actualizar la alerta.",
+          };
+        }
+      }
+
+      const updateList = (current: AlertDTO[] = []): AlertDTO[] =>
+        sortAlerts(
+          current.map((a) =>
+            a.id === payload.alertId
+              ? { ...a, isResolved: payload.isResolved, updatedAt: nowIso }
+              : a
+          )
+        );
+
+      if (payload.grantId) {
+        setGrants((prev) =>
+          prev.map((g) =>
+            g.id === payload.grantId
+              ? { ...g, alerts: updateList(g.alerts) }
+              : g
+          )
+        );
+      }
+      if (payload.projectId) {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === payload.projectId
+              ? { ...p, alerts: updateList(p.alerts) }
+              : p
+          )
+        );
+      }
+
+      return { success: true };
+    },
+    [isFallbackMode]
+  );
+
+  const handleDeleteAlert = React.useCallback(
+    async (payload: {
+      alertId: string;
+      grantId: string | null;
+      projectId: string | null;
+    }) => {
+      if (!isFallbackMode) {
+        const res = await deleteAlertAction(payload.alertId);
+        if (!res.success) {
+          return {
+            success: false,
+            error: res.error || "No se pudo eliminar la alerta.",
+          };
+        }
+      }
+
+      if (payload.grantId) {
+        setGrants((prev) =>
+          prev.map((g) =>
+            g.id === payload.grantId
+              ? {
+                  ...g,
+                  alerts: (g.alerts ?? []).filter(
+                    (a) => a.id !== payload.alertId
+                  ),
+                }
+              : g
+          )
+        );
+      }
+      if (payload.projectId) {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === payload.projectId
+              ? {
+                  ...p,
+                  alerts: (p.alerts ?? []).filter(
+                    (a) => a.id !== payload.alertId
+                  ),
+                }
+              : p
+          )
+        );
+      }
+
+      return { success: true };
     },
     [isFallbackMode]
   );
@@ -905,17 +1157,23 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           onClearAllFilters={handleClearProjectFilters}
         />
 
-        {/* Columna Derecha: Panel de Notas Contextual (25% ancho) */}
+        {/* Columna Derecha: Panel de Notas y Alertas Contextual (25% ancho) */}
         <NotesColumn
           notes={notes}
+          grants={grants}
           projects={projects}
           activeContext={activeNoteContext}
           onSwitchToGeneral={() => {
             setNoteContextMode("GENERAL");
           }}
+          onSelectGrant={(grantId) => handleSelectGrant(grantId)}
+          onSelectProject={(projectId) => handleSelectProject(projectId)}
           onSaveNote={handleSaveNote}
           onAttachDocument={handleAttachDocument}
           onDeleteDocument={handleDeleteDocument}
+          onUpsertAlert={handleUpsertAlert}
+          onToggleAlertResolved={handleToggleAlertResolved}
+          onDeleteAlert={handleDeleteAlert}
         />
       </main>
 

@@ -5,7 +5,13 @@ import { AlertCircle, Building2, Calendar, Euro, Hash, ShieldCheck } from "lucid
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { GrantDTO, GrantStatusType, UpsertGrantInput } from "@/types/domain";
+import { AlertsFieldSection } from "@/components/modals/AlertsFieldSection";
+import {
+  AlertFormItem,
+  GrantDTO,
+  GrantStatusType,
+  UpsertGrantInput,
+} from "@/types/domain";
 import { formatCurrency, toInputDateValue } from "@/lib/utils";
 
 interface GrantModalProps {
@@ -42,6 +48,7 @@ export function GrantModal({
   const [justificationDeadline, setJustificationDeadline] = React.useState("");
   const [status, setStatus] = React.useState<GrantStatusType>("CONCEDIDA");
   const [revenueBudgetApp, setRevenueBudgetApp] = React.useState("");
+  const [alerts, setAlerts] = React.useState<AlertFormItem[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -56,6 +63,14 @@ export function GrantModal({
         setJustificationDeadline(toInputDateValue(initialGrant.justificationDeadline));
         setStatus(initialGrant.status);
         setRevenueBudgetApp(initialGrant.revenueBudgetApp ?? "");
+        setAlerts(
+          (initialGrant.alerts ?? []).map((a) => ({
+            id: a.id,
+            message: a.message,
+            severity: a.severity,
+            isResolved: a.isResolved,
+          }))
+        );
       } else {
         const today = new Date().toISOString().split("T")[0];
         const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
@@ -68,6 +83,7 @@ export function GrantModal({
         setJustificationDeadline(nextYear);
         setStatus("CONCEDIDA");
         setRevenueBudgetApp("");
+        setAlerts([]);
       }
     }
   }, [open, initialGrant]);
@@ -111,6 +127,9 @@ export function GrantModal({
         justificationDeadline,
         status,
         revenueBudgetApp: revenueBudgetApp.trim().slice(0, 12) || null,
+        alerts: alerts
+          .map((a) => ({ ...a, message: a.message.trim() }))
+          .filter((a) => a.message.length > 0),
       });
 
       if (!result.success) {
@@ -283,6 +302,12 @@ export function GrantModal({
             />
           </div>
         </div>
+
+        <AlertsFieldSection
+          alerts={alerts}
+          onChange={setAlerts}
+          entityLabel="subvención"
+        />
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <Button variant="outline" onClick={onClose} disabled={isSubmitting}>

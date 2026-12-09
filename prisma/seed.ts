@@ -1,4 +1,4 @@
-import { PrismaClient, GrantStatus, ProjectStatus } from "@prisma/client";
+import { PrismaClient, GrantStatus, ProjectStatus, AlertSeverity } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
@@ -17,6 +17,7 @@ async function main() {
   console.log("Iniciando volcado de datos iniciales (Seed) para Administración Pública...");
 
   // Limpiar registros previos en orden seguro
+  await prisma.alert.deleteMany();
   await prisma.note.deleteMany();
   await prisma.projectGrant.deleteMany();
   await prisma.project.deleteMany();
@@ -194,6 +195,33 @@ async function main() {
       {
         content:
           "Notas del Expediente EXP-2025/00108-OBR (Fotovoltaica y Aerotermia):\n- Cofinanciado entre Fondos FEDER (420.000 €), Plan Provincial de Diputación (55.000 €) y Fondos Propios (65.000 €).\n- Coordinar visita de comprobación material de la inversión con el técnico designado por Diputación.",
+        grantId: null,
+        projectId: projectClimatizacion.id,
+      },
+    ],
+  });
+
+  // 4. Crear Alertas de ejemplo en Subvenciones y Proyectos
+  await prisma.alert.createMany({
+    data: [
+      {
+        message:
+          "Pendiente recabar Declaraciones de Ausencia de Conflicto de Intereses (DACI) firmadas para remitir a COFFEE-MRR.",
+        severity: AlertSeverity.WARNING,
+        grantId: grantPRTR.id,
+        projectId: null,
+      },
+      {
+        message:
+          "Plazo límite de justificación próximo (31/12/2026) con 200.000,00 € aún pendientes de asignar a Fase II.",
+        severity: AlertSeverity.CRITICAL,
+        grantId: grantFEDER.id,
+        projectId: null,
+      },
+      {
+        message:
+          "Contrato pendiente de adjudicación: requerir informe de valoración técnica de ofertas esta semana.",
+        severity: AlertSeverity.CRITICAL,
         grantId: null,
         projectId: projectClimatizacion.id,
       },

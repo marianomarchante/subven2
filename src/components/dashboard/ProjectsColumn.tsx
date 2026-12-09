@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertTriangle,
   Award,
+  BellRing,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -37,6 +38,12 @@ import {
   getBudgetModIndicatorTooltip,
   hasGeneratedBudgetModExpediente,
 } from "@/lib/project-indicators";
+import {
+  ALERT_SEVERITY_META,
+  getActiveAlerts,
+  getAlertsTooltip,
+  getHighestAlertSeverity,
+} from "@/lib/alerts";
 
 interface ProjectsColumnProps {
   projects: ProjectDTO[];
@@ -394,6 +401,8 @@ export function ProjectsColumn({
             const isLinked = highlightedProjectIds.has(project.id);
             const isExpanded = expandedIds.has(project.id);
             const hasBudgetMod = hasGeneratedBudgetModExpediente(project);
+            const activeAlerts = getActiveAlerts(project.alerts);
+            const highestAlertSeverity = getHighestAlertSeverity(project.alerts);
 
             return (
               <article
@@ -418,6 +427,22 @@ export function ProjectsColumn({
                   </h3>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {activeAlerts.length > 0 && highestAlertSeverity && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenNoteForProject(project.id);
+                        }}
+                        className={`inline-flex h-5 items-center gap-0.5 rounded-full border-[1.5px] px-1.5 text-[10px] font-extrabold leading-none shadow-2xs transition-colors ${ALERT_SEVERITY_META[highestAlertSeverity].cardIndicatorClass}`}
+                        title={getAlertsTooltip(project.alerts)}
+                        aria-label={`${activeAlerts.length} alertas activas`}
+                      >
+                        <BellRing className="h-2.5 w-2.5 shrink-0" />
+                        <span>{activeAlerts.length}</span>
+                      </button>
+                    )}
+
                     {project.contractAwarded && (
                       <span
                         className="inline-flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-emerald-600 bg-emerald-100 text-[10px] font-extrabold leading-none text-emerald-800 shadow-2xs"

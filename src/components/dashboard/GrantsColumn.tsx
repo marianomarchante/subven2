@@ -19,6 +19,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  BellRing,
   Building2,
   CalendarClock,
   ChevronDown,
@@ -44,6 +45,12 @@ import { GrantDTO, GrantStatusType } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { formatCurrency, formatDate, getDaysUntilDeadline } from "@/lib/utils";
+import {
+  ALERT_SEVERITY_META,
+  getActiveAlerts,
+  getAlertsTooltip,
+  getHighestAlertSeverity,
+} from "@/lib/alerts";
 
 interface GrantsColumnProps {
   grants: GrantDTO[];
@@ -122,6 +129,11 @@ function SortableGrantCard({
   const statusMeta = STATUS_BADGE_MAP[grant.status];
   const deadlineInfo = getDaysUntilDeadline(grant.justificationDeadline);
   const [docsExpanded, setDocsExpanded] = React.useState(false);
+  const activeAlerts = React.useMemo(
+    () => getActiveAlerts(grant.alerts),
+    [grant.alerts]
+  );
+  const highestAlertSeverity = getHighestAlertSeverity(grant.alerts);
 
   return (
     <div
@@ -165,23 +177,41 @@ function SortableGrantCard({
               {grant.title}
             </h3>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleExpand();
-              }}
-              aria-expanded={isExpanded}
-              className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
-              title={isExpanded ? "Minimizar subvención" : "Desplegar detalles de la subvención"}
-              aria-label={isExpanded ? "Minimizar subvención" : "Desplegar subvención"}
-            >
-              {isExpanded ? (
-                <ChevronUp className="h-4 w-4" />
-              ) : (
-                <ChevronDown className="h-4 w-4" />
+            <div className="flex shrink-0 items-center gap-1">
+              {activeAlerts.length > 0 && highestAlertSeverity && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenNote();
+                  }}
+                  className={`inline-flex h-5 items-center gap-0.5 rounded-full border-[1.5px] px-1.5 text-[10px] font-extrabold leading-none shadow-2xs transition-colors ${ALERT_SEVERITY_META[highestAlertSeverity].cardIndicatorClass}`}
+                  title={getAlertsTooltip(grant.alerts)}
+                  aria-label={`${activeAlerts.length} alertas activas`}
+                >
+                  <BellRing className="h-2.5 w-2.5 shrink-0" />
+                  <span>{activeAlerts.length}</span>
+                </button>
               )}
-            </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleExpand();
+                }}
+                aria-expanded={isExpanded}
+                className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                title={isExpanded ? "Minimizar subvención" : "Desplegar detalles de la subvención"}
+                aria-label={isExpanded ? "Minimizar subvención" : "Desplegar subvención"}
+              >
+                {isExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Contenido detallado (solo visible al desplegar) */}

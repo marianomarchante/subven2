@@ -18,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { AlertsFieldSection } from "@/components/modals/AlertsFieldSection";
 import {
+  AlertFormItem,
   GrantDTO,
   ProjectDTO,
   ProjectGrantAssignmentInput,
@@ -67,6 +69,7 @@ export function ProjectModal({
   const [allocations, setAllocations] = React.useState<
     { grantId: string; allocatedAmount: string }[]
   >([]);
+  const [alerts, setAlerts] = React.useState<AlertFormItem[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -101,6 +104,14 @@ export function ProjectModal({
           allocatedAmount: String(a.allocatedAmount),
         }))
       );
+      setAlerts(
+        (initialProject.alerts ?? []).map((a) => ({
+          id: a.id,
+          message: a.message,
+          severity: a.severity,
+          isResolved: a.isResolved,
+        }))
+      );
     } else {
       setName("");
       setDescription("");
@@ -121,6 +132,7 @@ export function ProjectModal({
       } else {
         setAllocations([]);
       }
+      setAlerts([]);
     }
   }, [open, initialProject, preselectedGrantId]);
 
@@ -275,6 +287,9 @@ export function ProjectModal({
           ? awardResolutionNumber.trim() || null
           : null,
         allocations: parsedAllocations,
+        alerts: alerts
+          .map((a) => ({ ...a, message: a.message.trim() }))
+          .filter((a) => a.message.length > 0),
       });
 
       if (!res.success) {
@@ -715,6 +730,12 @@ export function ProjectModal({
             </div>
           )}
         </div>
+
+        <AlertsFieldSection
+          alerts={alerts}
+          onChange={setAlerts}
+          entityLabel="proyecto"
+        />
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
           <Button variant="outline" onClick={onClose} disabled={isSubmitting}>

@@ -43,6 +43,19 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [
+        {
+          id: "55555555-5555-4555-8555-555555555501",
+          message:
+            "Pendiente recabar Declaraciones de Ausencia de Conflicto de Intereses (DACI) firmadas para remitir a COFFEE-MRR.",
+          severity: "WARNING",
+          isResolved: false,
+          grantId: "11111111-1111-4111-8111-111111111101",
+          projectId: null,
+          createdAt: "2026-11-08T09:00:00.000Z",
+          updatedAt: "2026-11-08T09:00:00.000Z",
+        },
+      ],
     },
     {
       id: "11111111-1111-4111-8111-111111111102",
@@ -69,6 +82,19 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [
+        {
+          id: "55555555-5555-4555-8555-555555555502",
+          message:
+            "Plazo límite de justificación próximo (31/12/2026) con 200.000,00 € aún pendientes de asignar a Fase II.",
+          severity: "CRITICAL",
+          isResolved: false,
+          grantId: "11111111-1111-4111-8111-111111111102",
+          projectId: null,
+          createdAt: "2026-11-12T10:30:00.000Z",
+          updatedAt: "2026-11-12T10:30:00.000Z",
+        },
+      ],
     },
     {
       id: "11111111-1111-4111-8111-111111111103",
@@ -95,6 +121,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [],
     },
     {
       id: "11111111-1111-4111-8111-111111111104",
@@ -121,6 +148,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [],
     },
   ],
   projects: [
@@ -158,6 +186,19 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [
+        {
+          id: "55555555-5555-4555-8555-555555555503",
+          message:
+            "Verificar factura electrónica nº 2026-045 antes de la próxima comisión de seguimiento.",
+          severity: "INFO",
+          isResolved: false,
+          grantId: null,
+          projectId: "22222222-2222-4222-8222-222222222201",
+          createdAt: "2026-11-11T08:15:00.000Z",
+          updatedAt: "2026-11-11T08:15:00.000Z",
+        },
+      ],
     },
     {
       id: "22222222-2222-4222-8222-222222222202",
@@ -201,6 +242,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [],
     },
     {
       id: "22222222-2222-4222-8222-222222222203",
@@ -243,6 +285,19 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [
+        {
+          id: "55555555-5555-4555-8555-555555555504",
+          message:
+            "Contrato pendiente de adjudicación: requerir informe de valoración técnica de ofertas esta semana.",
+          severity: "CRITICAL",
+          isResolved: false,
+          grantId: null,
+          projectId: "22222222-2222-4222-8222-222222222203",
+          createdAt: "2026-11-12T12:00:00.000Z",
+          updatedAt: "2026-11-12T12:00:00.000Z",
+        },
+      ],
     },
     {
       id: "22222222-2222-4222-8222-222222222204",
@@ -278,6 +333,7 @@ export const FALLBACK_INITIAL_DATA: DashboardInitialData = {
         },
       ],
       documents: [],
+      alerts: [],
     },
   ],
   notes: [
