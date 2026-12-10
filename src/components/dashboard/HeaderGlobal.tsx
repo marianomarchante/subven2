@@ -75,6 +75,7 @@ export function HeaderGlobal({
 }: HeaderGlobalProps) {
   const [themeMenuOpen, setThemeMenuOpen] = React.useState(false);
   const [userMenuOpen, setUserMenuOpen] = React.useState(false);
+  const [emblemFailed, setEmblemFailed] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const userMenuRef = React.useRef<HTMLDivElement>(null);
 
@@ -104,9 +105,21 @@ export function HeaderGlobal({
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Identidad Institucional */}
         <div className="flex items-center gap-2.5">
-          <div className="pastel-accent-bg flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-xs transition-colors">
-            <Landmark className="h-4.5 w-4.5" />
-          </div>
+          {emblemFailed ? (
+            <div className="pastel-accent-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-xs transition-colors">
+              <Landmark className="h-5 w-5" />
+            </div>
+          ) : (
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/90 bg-white p-1 shadow-xs overflow-hidden shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/api/emblem"
+                alt={`Escudo ${DEFAULT_ORGANIZATION_NAME}`}
+                className="h-full w-full object-contain"
+                onError={() => setEmblemFailed(true)}
+              />
+            </div>
+          )}
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-slate-800">

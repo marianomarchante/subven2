@@ -25,6 +25,8 @@ Aplicación web full-stack desarrollada con **Next.js 15 (App Router)**, **TypeS
   - Subida de resoluciones, convenios o decretos en PDF, detección de coincidencias con registros ya existentes, revisión previa y autorización explícita antes de modificar expedientes abiertos.
 - **Generador de Expedientes de Modificación Presupuestaria (Generación de Crédito)**:
   - Genera automáticamente los 4 PDFs oficiales (`Providencia/Memoria de Alcaldía`, `Informe de Secretaría`, `Informe de Intervención` y `Resolución/Decreto de Alcaldía`) sobre la plantilla `modeloDocumento.pdf` y los adjunta al expediente.
+- **Informes Imprimibles en PDF (Subvención y Proyecto)**:
+  - Emisión e impresión directa (y descarga PDF) del **informe resumido de una subvención y sus proyectos vinculados** y del **informe detallado de un proyecto**, maquetados sobre la plantilla oficial `modeloDocumento.pdf` y accesibles tanto para perfiles de **Edición** como de **Solo Consulta**.
 - **Gestión de Usuarios y Permisos**:
   - Autenticación con sesiones en PostgreSQL y cookies `HttpOnly`, cambio de contraseña propio y dos perfiles:
     - **Edición de Contenidos (`EDITOR`)**: acceso completo para crear, modificar, reordenar y eliminar subvenciones, proyectos, alertas, notas, documentos PDF, importación IA, generación de modificaciones presupuestarias y administración de usuarios.

@@ -30,6 +30,7 @@ export function LoginClient({
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
+  const [emblemFailed, setEmblemFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -97,10 +98,22 @@ export function LoginClient({
     >
       <div className="w-full max-w-md rounded-2xl border border-[#cfe0f5] bg-white shadow-xl overflow-hidden">
         {/* Cabecera Institucional */}
-        <div className="pastel-header border-b px-6 py-5 text-center space-y-2">
-          <div className="pastel-accent-bg mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-sm">
-            <Landmark className="h-6 w-6" />
-          </div>
+        <div className="pastel-header border-b px-6 py-5 text-center space-y-2.5">
+          {emblemFailed ? (
+            <div className="pastel-accent-bg mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-sm">
+              <Landmark className="h-7 w-7" />
+            </div>
+          ) : (
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-white bg-white p-1.5 shadow-sm overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/api/emblem"
+                alt={`Escudo ${organizationName}`}
+                className="h-full w-full object-contain"
+                onError={() => setEmblemFailed(true)}
+              />
+            </div>
+          )}
           <div>
             <h1 className="text-base font-bold tracking-tight text-slate-900">
               SIGESUB · {organizationName}

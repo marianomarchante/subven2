@@ -36,6 +36,7 @@ import {
   Landmark,
   NotebookPen,
   Paperclip,
+  Printer,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -253,6 +254,16 @@ function SortableGrantCard({
                       <FileSpreadsheet className="h-3.5 w-3.5" />
                     </button>
                   )}
+                  <a
+                    href={`/api/reports/grant/${grant.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                    title="Imprimir / emitir informe PDF resumido de esta subvención y sus proyectos"
+                    aria-label="Imprimir informe de esta subvención"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                  </a>
                   <button
                     type="button"
                     onClick={onOpenNote}

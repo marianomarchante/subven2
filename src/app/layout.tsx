@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: `SIGESUB · ${DEFAULT_ORGANIZATION_NAME}`,
   description:
     "Plataforma institucional para el control presupuestario, seguimiento de subvenciones concedidas, proyectos de inversión y expedientes vinculados.",
+  icons: {
+    icon: "/api/emblem",
+    shortcut: "/api/emblem",
+    apple: "/api/emblem",
+  },
 };
 
 export default function RootLayout({

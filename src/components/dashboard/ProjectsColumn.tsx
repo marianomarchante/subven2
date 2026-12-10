@@ -23,6 +23,7 @@ import {
   NotebookPen,
   Paperclip,
   Plus,
+  Printer,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -537,6 +538,16 @@ export function ProjectsColumn({
                         className="flex items-center gap-1"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        <a
+                          href={`/api/reports/project/${project.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                          title="Imprimir / emitir informe PDF de este proyecto"
+                          aria-label="Imprimir informe de este proyecto"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                        </a>
                         <button
                           type="button"
                           onClick={() => onOpenNoteForProject(project.id)}

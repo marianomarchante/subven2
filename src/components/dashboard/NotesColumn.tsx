@@ -25,6 +25,7 @@ import {
   NotebookPen,
   Paperclip,
   Plus,
+  Printer,
   RotateCcw,
   Save,
   Trash2,
@@ -541,42 +542,86 @@ export function NotesColumn({
           </div>
 
           {activeContext.type === "GRANT" && activeContext.grant && (
-            <p className="mt-1 font-medium line-clamp-2 text-[11px]">
-              {activeContext.grant.title}
-            </p>
+            <div className="mt-1 space-y-2">
+              <p className="font-medium line-clamp-2 text-[11px]">
+                {activeContext.grant.title}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={`/api/reports/grant/${activeContext.grant.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-slate-300/90 bg-white/95 px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-white hover:border-slate-400 transition-colors shadow-2xs"
+                  title="Abrir informe PDF resumido de la subvención y sus proyectos para imprimir"
+                >
+                  <Printer className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                  <span>Imprimir informe</span>
+                </a>
+                <a
+                  href={`/api/reports/grant/${activeContext.grant.id}?download=1`}
+                  className="inline-flex items-center justify-center rounded-md border border-slate-300/90 bg-white/95 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-white hover:border-slate-400 transition-colors shadow-2xs"
+                  title="Descargar informe PDF de la subvención"
+                  aria-label="Descargar informe PDF de la subvención"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
           )}
 
           {activeContext.type === "PROJECT" && activeContext.project && (
-            <div className="mt-1 space-y-0.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <p className="min-w-0 flex-1 font-medium text-slate-900 line-clamp-1 text-[11px]">
-                  {activeContext.project.name}
-                </p>
-                <div className="flex shrink-0 items-center gap-1">
-                  {activeContext.project.contractAwarded && (
-                    <span
-                      className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-emerald-600 bg-emerald-100 text-[9px] font-extrabold leading-none text-emerald-800"
-                      title={getAwardIndicatorTooltip(activeContext.project)}
-                      aria-label="Contrato adjudicado"
-                    >
-                      A
-                    </span>
-                  )}
-                  {hasGeneratedBudgetModExpediente(activeContext.project) && (
-                    <span
-                      className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-indigo-600 bg-indigo-100 text-[9px] font-extrabold leading-none text-indigo-800"
-                      title={getBudgetModIndicatorTooltip(activeContext.project)}
-                      aria-label="Expediente de generación de crédito generado"
-                    >
-                      G
-                    </span>
-                  )}
+            <div className="mt-1 space-y-1.5">
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="min-w-0 flex-1 font-medium text-slate-900 line-clamp-1 text-[11px]">
+                    {activeContext.project.name}
+                  </p>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {activeContext.project.contractAwarded && (
+                      <span
+                        className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-emerald-600 bg-emerald-100 text-[9px] font-extrabold leading-none text-emerald-800"
+                        title={getAwardIndicatorTooltip(activeContext.project)}
+                        aria-label="Contrato adjudicado"
+                      >
+                        A
+                      </span>
+                    )}
+                    {hasGeneratedBudgetModExpediente(activeContext.project) && (
+                      <span
+                        className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-indigo-600 bg-indigo-100 text-[9px] font-extrabold leading-none text-indigo-800"
+                        title={getBudgetModIndicatorTooltip(activeContext.project)}
+                        aria-label="Expediente de generación de crédito generado"
+                      >
+                        G
+                      </span>
+                    )}
+                  </div>
                 </div>
+                <p className="font-mono text-[10px] text-emerald-800">
+                  {activeContext.project.adminFileNumber} ·{" "}
+                  {activeContext.project.budgetModFileNumber}
+                </p>
               </div>
-              <p className="font-mono text-[10px] text-emerald-800">
-                {activeContext.project.adminFileNumber} ·{" "}
-                {activeContext.project.budgetModFileNumber}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={`/api/reports/project/${activeContext.project.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-emerald-300/90 bg-white/95 px-2 py-1 text-[11px] font-semibold text-emerald-950 hover:bg-white hover:border-emerald-400 transition-colors shadow-2xs"
+                  title="Abrir informe PDF del proyecto para imprimir"
+                >
+                  <Printer className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                  <span>Imprimir informe</span>
+                </a>
+                <a
+                  href={`/api/reports/project/${activeContext.project.id}?download=1`}
+                  className="inline-flex items-center justify-center rounded-md border border-emerald-300/90 bg-white/95 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-white hover:border-emerald-400 transition-colors shadow-2xs"
+                  title="Descargar informe PDF del proyecto"
+                  aria-label="Descargar informe PDF del proyecto"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </a>
+              </div>
             </div>
           )}
 

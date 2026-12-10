@@ -16,6 +16,7 @@
 - **Gestión documental PDF (`Document`)** con almacenamiento en disco (`uploads/documents`), subida directa, descarga/visualización inline y limpieza automática de huérfanos.
 - **Importación inteligente de PDFs con Google Gemini** (`/api/pdf/analyze` → revisión humana → `/api/pdf/commit`) con staging temporal y autorización explícita obligatoria para sobrescribir registros existentes.
 - **Generador de Expedientes de Modificación Presupuestaria (Generación de Crédito)** (`/api/budget-modification/generate`) que genera 4 PDFs oficiales usando `modeloDocumento.pdf` como plantilla base con `pdf-lib` y los adjunta al expediente.
+- **Emisión e impresión de Informes PDF** (`/api/reports/grant/[id]` y `/api/reports/project/[id]`): genera informes institucionales A4 con cabecera de escudo municipal (`escudomunicipal.jpg` / `escudoMunicipal.png`) disponibles para `VIEWER` y `EDITOR`, con resumen financiero, tabla de proyectos vinculados o desglose de financiación, adjudicaciones, alertas activas, notas y listado de documentos adjuntos.
 - **Control de acceso y gestión de usuarios (`User`, `Session`)** con autenticación por cookie `HttpOnly` y dos perfiles: **Solo Consulta (`VIEWER`)** y **Edición de Contenidos (`EDITOR`)**, con asistente de configuración inicial cuando la tabla de usuarios está vacía.
 
 ---
@@ -53,6 +54,7 @@ Subven2/
 │   │   ├── login/page.tsx                     # Pantalla de inicio de sesión o configuración inicial del primer usuario EDITOR
 │   │   └── api/
 │   │       ├── health/route.ts                # GET: comprobación SELECT 1 contra PostgreSQL (Docker healthcheck, pública)
+│   │       ├── emblem/route.ts                # GET (pública): sirve escudo municipal desde raíz (escudomunicipal.jpg / escudoMunicipal.png)
 │   │       ├── auth/
 │   │       │   ├── setup/route.ts             # POST: crea primer usuario EDITOR solo si users == 0
 │   │       │   ├── login/route.ts             # POST: inicia sesión y emite cookie HttpOnly sigesub_session
@@ -65,8 +67,11 @@ Subven2/
 │   │       ├── pdf/
 │   │       │   ├── analyze/route.ts           # POST multipart (EDITOR): guarda PDF en staging y lo analiza con Gemini
 │   │       │   └── commit/route.ts            # POST JSON (EDITOR): promueve PDF desde staging y crea/actualiza en BD
-│   │       └── budget-modification/
-│   │           └── generate/route.ts          # POST JSON (EDITOR): genera los 4 PDFs de generación de crédito y sincroniza BD
+│   │       ├── budget-modification/
+│   │       │   └── generate/route.ts          # POST JSON (EDITOR): genera los 4 PDFs de generación de crédito y sincroniza BD
+│   │       └── reports/
+│   │           ├── grant/[id]/route.ts        # GET (VIEWER/EDITOR): informe PDF resumido de subvención y sus proyectos (?download=1)
+│   │           └── project/[id]/route.ts      # GET (VIEWER/EDITOR): informe PDF de proyecto/expediente (?download=1)
 │   ├── actions/
 │   │   ├── subvenciones.ts                    # Server Actions: carga dashboard, CRUD grants/projects/notes/alerts (mutaciones requieren EDITOR)
 │   │   └── users.ts                           # Server Actions (EDITOR): listado, alta, edición, cambio de rol/estado y borrado de usuarios
@@ -101,6 +106,8 @@ Subven2/
 │   │   ├── uploads.ts                         # Gestión segura de archivos PDF en disco (staging, documents, validación %PDF-)
 │   │   ├── gemini-pdf.ts                      # Cliente Google Gemini para extracción estructurada de subvenciones/proyectos
 │   │   ├── budget-mod-pdf.ts                  # Motor pdf-lib que maqueta los 4 documentos de generación de crédito
+│   │   ├── emblem.ts                          # Cargador del escudo municipal desde raíz (soporta .jpg/.jpeg/.png con detección por magic bytes)
+│   │   ├── reports-pdf.ts                     # Motor pdf-lib para informes imprimibles de subvención+proyectos y de proyecto
 │   │   ├── fallback-data.ts                   # Datos locales interactivos si PostgreSQL no está disponible
 │   │   └── utils.ts                           # cn(), formatCurrency (EUR), formatDate (es-ES), getDaysUntilDeadline()
 │   └── types/
